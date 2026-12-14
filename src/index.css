@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #dfd4c5;
+    font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+}
+
+/* Мягкий пластилиновый стиль без backdrop-filter поверх WebGL во избежание просадок FPS */
+.clay-surface {
+  background: rgba(247, 241, 232, 0.94);
+  border: 2px solid rgba(255, 252, 247, 0.95);
+  box-shadow:
+    0 6px 14px rgba(84, 67, 51, 0.14),
+    inset 0 -3px 0 rgba(186, 169, 149, 0.35);
+  color: #4a3f35;
+}
+
+.clay-btn {
+  background: #efe7db;
+  border: 2px solid #faf6f0;
+  box-shadow:
+    0 5px 10px rgba(78, 61, 45, 0.16),
+    inset 0 -3px 0 rgba(173, 155, 134, 0.45);
+  color: #4a3f35;
+  transition:
+    transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.clay-btn:hover {
+  transform: translateY(-2px);
+  background: #f6f0e6;
+}
+
+.clay-btn:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.clay-btn-active {
+  background: #d97b48;
+  border-color: #f4a579;
+  color: #fffaf5;
+  box-shadow:
+    0 6px 14px rgba(217, 123, 72, 0.36),
+    inset 0 -3px 0 rgba(158, 79, 37, 0.45);
+  transform: translateY(-3px) scale(1.04);
+}
+
+.clay-btn-active:hover {
+  background: #de8352;
+  transform: translateY(-3px) scale(1.04);
+}
+
+.clay-btn-danger {
+  background: #c9564c;
+  border-color: #eb8a82;
+  color: #fffaf5;
+  box-shadow:
+    0 6px 14px rgba(201, 86, 76, 0.35),
+    inset 0 -3px 0 rgba(145, 51, 43, 0.45);
+  transform: translateY(-3px) scale(1.04);
+}
+
+.clay-btn-danger:hover {
+  background: #d15f55;
+  transform: translateY(-3px) scale(1.04);
+}
+
+.hotkey-chip {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 9px;
+  line-height: 1;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(74, 63, 53, 0.12);
+  color: rgba(74, 63, 53, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+.clay-btn-active .hotkey-chip,
+.clay-btn-danger .hotkey-chip {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+.inventory-slot-active {
+  background: #e8985e;
+  border-color: #fbd0ad;
+  color: #fffaf5;
+  box-shadow:
+    0 5px 12px rgba(217, 123, 72, 0.3),
+    inset 0 -3px 0 rgba(158, 79, 37, 0.42);
+}
+
+.inventory-slot-active:hover {
+  background: #ec9f67;
+}
+
+.inventory-count-badge {
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(74, 63, 53, 0.13);
+}
+
+.inventory-slot-active .inventory-count-badge {
+  background: rgba(255, 255, 255, 0.26);
+  color: #fff;
+}
+
+@keyframes popPulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pop-anim {
+  animation: popPulse 0.22s ease-out;
+}

@@ -1,0 +1,2581 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Пластилиновая Свалка 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #dfd4c5;
+            font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+            touch-action: none;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+
+        /* Мягкий пластилиновый стиль для минимума интерфейса */
+        .clay-pill {
+            background: rgba(247, 241, 232, 0.86);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 252, 247, 0.9);
+            box-shadow:
+                0 6px 14px rgba(84, 67, 51, 0.14),
+                inset 0 -3px 0 rgba(186, 169, 149, 0.35);
+            color: #4a3f35;
+        }
+
+        .clay-btn {
+            background: #efe7db;
+            border: 2px solid #faf6f0;
+            box-shadow:
+                0 5px 10px rgba(78, 61, 45, 0.16),
+                inset 0 -3px 0 rgba(173, 155, 134, 0.45);
+            color: #4a3f35;
+            transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .clay-btn:hover {
+            transform: translateY(-2px);
+            background: #f6f0e6;
+        }
+
+        .clay-btn:active {
+            transform: translateY(1px) scale(0.96);
+        }
+
+        .clay-btn.active {
+            background: #d97b48;
+            border-color: #f4a579;
+            color: #fffaf5;
+            box-shadow:
+                0 6px 14px rgba(217, 123, 72, 0.36),
+                inset 0 -3px 0 rgba(158, 79, 37, 0.45);
+            transform: translateY(-3px) scale(1.04);
+        }
+
+        .clay-btn.active-danger {
+            background: #c9564c;
+            border-color: #eb8a82;
+            color: #fffaf5;
+            box-shadow:
+                0 6px 14px rgba(201, 86, 76, 0.35),
+                inset 0 -3px 0 rgba(145, 51, 43, 0.45);
+            transform: translateY(-3px) scale(1.04);
+        }
+
+        .clay-btn.disabled-cost {
+            opacity: 0.55;
+        }
+
+        .cost-badge {
+            font-size: 10px;
+            line-height: 1;
+            padding: 2px 5px;
+            border-radius: 999px;
+            background: rgba(74, 63, 53, 0.12);
+        }
+
+        .clay-btn.active .cost-badge {
+            background: rgba(255, 255, 255, 0.24);
+            color: #fff;
+        }
+
+        @keyframes popPulse {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.16); }
+            100% { transform: scale(1); }
+        }
+
+        .pop-anim {
+            animation: popPulse 0.22s ease-out;
+        }
+    </style>
+</head>
+<body>
+    <!-- Основной 3D-холст -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Минималистичный слой интерфейса -->
+    <div id="ui-root" class="fixed inset-0 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+        <!-- Верхняя строка: только 2 компактных индикатора и кнопка справки -->
+        <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <!-- Детали / Ресурс стройки -->
+                <div id="res-pill" class="clay-pill rounded-2xl px-3.5 py-2 flex items-center gap-2" title="Материал для постройки завода">
+                    <svg class="w-5 h-5 text-amber-700 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2L20.66 7V17L12 22L3.34 17V7L12 2Z"/>
+                    </svg>
+                    <span id="res-count" class="font-black text-base sm:text-lg tracking-tight">40</span>
+                </div>
+
+                <!-- Заполненность бака грави-пылесоса -->
+                <div id="tank-pill" class="clay-pill rounded-2xl px-3.5 py-2 flex items-center gap-2.5" title="Мусор в баке грави-пылесоса">
+                    <div class="w-3.5 h-3.5 rounded-full bg-teal-600 shrink-0"></div>
+                    <div class="w-14 sm:w-20 h-2.5 bg-stone-300/80 rounded-full overflow-hidden">
+                        <div id="tank-bar" class="h-full bg-teal-600 rounded-full transition-all duration-150" style="width: 0%"></div>
+                    </div>
+                    <span id="tank-count" class="font-extrabold text-xs sm:text-sm text-stone-700">0/40</span>
+                </div>
+            </div>
+
+            <!-- Сворачиваемая микро-подсказка управления -->
+            <div class="flex items-center gap-1.5 pointer-events-auto">
+                <div id="help-banner" class="clay-pill rounded-2xl px-3 py-1.5 text-xs font-bold text-stone-700 hidden md:flex items-center gap-2 transition-opacity duration-500">
+                    <span>WASD — ход</span>
+                    <span class="opacity-40">•</span>
+                    <span>ЛКМ — всосать / строить</span>
+                    <span class="opacity-40">•</span>
+                    <span>ПКМ или Пробел — подать мусор</span>
+                    <span class="opacity-40">•</span>
+                    <span>ПКМ-тянуть / QE — камера</span>
+                    <span class="opacity-40">•</span>
+                    <span>R — поворот</span>
+                </div>
+                <button id="help-toggle" class="clay-btn w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm" title="Подсказка">?</button>
+            </div>
+        </div>
+
+        <!-- Сенсорное управление (появляется только при касании экрана) -->
+        <div id="touch-controls" class="hidden pointer-events-none fixed inset-x-0 bottom-20 px-4 justify-between items-end">
+            <!-- Виртуальный стик слева -->
+            <div id="joystick-zone" class="pointer-events-auto w-28 h-28 rounded-full bg-stone-800/10 border-2 border-white/40 relative flex items-center justify-center">
+                <div id="joystick-knob" class="w-11 h-11 rounded-full clay-pill shadow-md transition-transform duration-75"></div>
+            </div>
+            <!-- Сенсорные кнопки действия справа -->
+            <div class="pointer-events-auto flex flex-col gap-2 items-end">
+                <button id="touch-eject-btn" class="clay-btn px-3.5 py-2.5 rounded-2xl font-extrabold text-xs flex items-center gap-1.5">
+                    <span>Подать</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Нижняя компактная панель инструментов -->
+        <div class="flex flex-col items-center gap-2">
+            <!-- Кнопка поворота и быстрой подачи (контекстные мини-пилюли) -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="rotate-btn" class="hidden clay-btn rounded-xl px-3 py-1.5 text-xs font-extrabold items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+                    </svg>
+                    <span>R</span>
+                </button>
+                <button id="eject-pill-btn" class="hidden clay-btn rounded-xl px-3 py-1.5 text-xs font-extrabold items-center gap-1.5">
+                    <span>Выброс (Пробел)</span>
+                </button>
+            </div>
+
+            <!-- Главный док: Пылесос + Модули завода -->
+            <div id="toolbar" class="clay-pill rounded-3xl p-1.5 flex items-center gap-1.5 sm:gap-2 pointer-events-auto overflow-x-auto max-w-full">
+                <!-- 1. Грави-пылесос -->
+                <button data-tool="vac" class="tool-btn clay-btn active rounded-2xl px-2.5 py-2 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Грави-пылесос (1)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 14l6-6 4 4-6 6H4v-4z"/><path d="M14 4l6 6"/><path d="M18 3c1.7 1.7 3 3.3 3 5"/><path d="M11 17l-3 3"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-1">Пылесос</span>
+                </button>
+
+                <!-- 2. Конвейер -->
+                <button data-tool="conveyor" data-cost="2" class="tool-btn clay-btn rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Конвейер (2)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="13" width="20" height="6" rx="3"/><path d="M7 9l4-4 4 4"/><circle cx="6" cy="16" r="1"/><circle cx="12" cy="16" r="1"/><circle cx="18" cy="16" r="1"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-0.5">Конвейер</span>
+                    <span class="cost-badge font-black mt-0.5">2</span>
+                </button>
+
+                <!-- 3. Переработчик -->
+                <button data-tool="recycler" data-cost="10" class="tool-btn clay-btn rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Переработчик: прессует мусор в кубы (3)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 7h14l-2 5H7L5 7z"/><rect x="6" y="12" width="12" height="8" rx="2"/><circle cx="10" cy="16" r="1.3"/><circle cx="14" cy="16" r="1.3"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-0.5">Дробилка</span>
+                    <span class="cost-badge font-black mt-0.5">10</span>
+                </button>
+
+                <!-- 4. Печь -->
+                <button data-tool="furnace" data-cost="15" class="tool-btn clay-btn rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Печь: плавит кубы и лом в ценные слитки (4)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 20V10a6 6 0 0 1 12 0v10H6z"/><path d="M15 4V2"/><path d="M10 20v-4a2 2 0 0 1 4 0v4"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-0.5">Печь</span>
+                    <span class="cost-badge font-black mt-0.5">15</span>
+                </button>
+
+                <!-- 5. Склад -->
+                <button data-tool="storage" data-cost="12" class="tool-btn clay-btn rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Склад: принимает продукцию со всех сторон (5)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 18h18"/><rect x="5" y="11" width="6" height="7" rx="1"/><rect x="13" y="11" width="6" height="7" rx="1"/><rect x="9" y="5" width="6" height="6" rx="1"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-0.5">Склад</span>
+                    <span class="cost-badge font-black mt-0.5">12</span>
+                </button>
+
+                <!-- 6. Авто-пылесос -->
+                <button data-tool="autovac" data-cost="25" class="tool-btn clay-btn rounded-2xl px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-col items-center min-w-[54px] sm:min-w-[64px]" title="Авто-пылесос: сам собирает мусор рядом и подаёт на конвейер (6)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="10" r="4"/><path d="M16 10h5"/><path d="M8 20h8"/><path d="M10 14l-1 6"/><path d="M14 14l1 6"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-0.5">Авто-сбор</span>
+                    <span class="cost-badge font-black mt-0.5">25</span>
+                </button>
+
+                <!-- 7. Снос -->
+                <button data-tool="demolish" class="tool-btn clay-btn rounded-2xl px-2.5 py-2 sm:px-3 sm:py-2 flex flex-col items-center min-w-[50px] sm:min-w-[58px]" title="Убрать постройку со 100% возвратом (X)">
+                    <svg class="w-5 h-5 sm:w-6 sm:h-6 text-rose-700 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 6L6 18"/><path d="M6 6l12 12"/>
+                    </svg>
+                    <span class="text-[10px] font-extrabold mt-1">Снос</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // ПЛАСТИЛИНОВАЯ СВАЛКА 3D — НИКАКОГО ЗВУКА, ЛОУ-ПОЛИ ПЛАСТИЛИН, ЗАВОД
+        // =========================================================================
+
+        // Константы сетки и мира
+        const CELL = 2.0;               // Размер одной ячейки завода
+        const GRID_HALF = 11;           // Строительная площадка от -11 до +11 (23x23 клетки)
+        const WORLD_LIMIT = 29;         // Граница перемещения игрока
+        const MAX_FREE_TRASH = 95;      // Целевое количество мусора на свалке
+        const TANK_CAPACITY = 40;       // Ёмкость бака грави-пылесоса
+
+        // Направления: 0: +Z (вниз-вправо), 1: +X, 2: -Z, 3: -X
+        const DIR_X = [0, 1, 0, -1];
+        const DIR_Z = [1, 0, -1, 0];
+        const DIR_ROT = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+
+        // Стоимость построек
+        const COSTS = {
+            conveyor: 2,
+            recycler: 10,
+            furnace: 15,
+            storage: 12,
+            autovac: 25
+        };
+
+        // Ценность предметов при поступлении на Склад
+        const ITEM_VALUES = {
+            metal: 2,
+            plastic: 2,
+            tech: 3,
+            cube_metal: 6,
+            cube_plastic: 6,
+            cube_tech: 8,
+            slag: 5,
+            ingot: 15,
+            gold_ingot: 20
+        };
+
+        // Палитра мягкого пластилина
+        const PALETTE = {
+            bg: 0xdfd4c5,
+            ground: 0xcabaa4,
+            groundYard: 0xd5c7b4,
+            rust: 0xb55939,
+            iron: 0x6c737a,
+            darkClay: 0x3e3d40,
+            slate: 0x58626b,
+            teal: 0x4b9396,
+            ochre: 0xd9993f,
+            coral: 0xcf6353,
+            sage: 0x5f8265,
+            sand: 0xb88c5e,
+            woodDark: 0x735943,
+            cream: 0xf2eadf,
+            copper: 0xdf7b3e,
+            gold: 0xebb142,
+            ember: 0xff7b29,
+            playerSuit: 0x49748a,
+            playerSkin: 0xe6b897,
+            smoke: 0xeae3d9
+        };
+
+        // Глобальное состояние игры
+        const state = {
+            resources: 40,              // Стартовые материалы для первой линии завода
+            tool: 'vac',                // 'vac' | 'conveyor' | 'recycler' | 'furnace' | 'storage' | 'autovac' | 'demolish'
+            buildDir: 0,                // 0..3
+            tank: [],                   // Список типов предметов в баке пылесоса
+            buildings: new Map(),       // key "gx,gz" -> объект здания
+            freeItems: [],              // Свободно лежащий/летящий физический мусор и предметы
+            arcProjectiles: [],         // Предметы, выпущенные из пылесоса точно в станок/конвейер
+            particles: [],              // Пластилиновые клубы дыма и искорки
+            junkMounds: [],             // Точки-кучи большого мусора, периодически роняющие новый лом
+            spawnTimer: 0,
+            ejectCooldown: 0,
+            lastPaintedKey: null
+        };
+
+        // Управление и камера
+        const input = {
+            keys: {},
+            joyX: 0,
+            joyY: 0,
+            mouseNDC: new THREE.Vector2(0, 0),
+            aimWorld: new THREE.Vector3(0, 0, 4),
+            hoverGX: 0,
+            hoverGZ: 0,
+            inGrid: false,
+            lmbDown: false,
+            rmbDown: false,
+            rmbDragged: false,
+            rmbStartX: 0,
+            rmbStartY: 0,
+            mmbDown: false,
+            lastDragX: 0,
+            lastDragY: 0,
+            touchVacuuming: false,
+            touchEjecting: false
+        };
+
+        const cameraCtrl = {
+            yaw: Math.PI * 0.25,
+            pitch: 0.78,
+            dist: 19.5,
+            target: new THREE.Vector3(0, 0.5, 0)
+        };
+
+        // Игрок
+        const player = {
+            pos: new THREE.Vector3(0, 0, 5),
+            vel: new THREE.Vector3(0, 0, 0),
+            yaw: 0,
+            walkPhase: 0,
+            group: null,
+            bodyGroup: null,
+            nozzleTip: null,
+            tankBalls: [],
+            vortexGroup: null,
+            vortexRings: []
+        };
+
+        // Three.js базовые объекты
+        let scene, camera, renderer, raycaster, groundPlane;
+        let ghostGroup = null;
+        let ghostInner = null;
+        let ghostMats = [];
+        let gridDotsGroup = null;
+
+        // Кэши геометрий и материалов (чтобы не плодить объекты в памяти)
+        const MATS = {};
+        const ITEM_PROTOS = {};
+
+        // =========================================================================
+        // ПРОЦЕДУРНЫЙ ПЛАСТИЛИН: СКУЛЬПТИНГ ВЕРШИН И МАТЕРИАЛЫ
+        // =========================================================================
+
+        /**
+         * Детерминированный 3D-шум по координатам вершины.
+         * Так как смещение зависит только от округлённых (x, y, z),
+         * совпадающие на углах вершины двигаются одинаково — без щелей на гранях!
+         */
+        function clayNoise(x, y, z, seed = 1.0) {
+            const qx = Math.round(x * 500) * 0.002;
+            const qy = Math.round(y * 500) * 0.002;
+            const qz = Math.round(z * 500) * 0.002;
+            const n1 = Math.sin(qx * 7.13 + qy * 3.71 + qz * 5.33 + seed * 2.1);
+            const n2 = Math.cos(qx * 4.39 - qy * 8.17 + qz * 2.93 - seed * 1.7);
+            const n3 = Math.sin((qx + qy + qz) * 5.11 + seed * 3.9);
+            return (n1 + n2 + n3) * 0.3333;
+        }
+
+        /**
+         * Превращает стандартный примитив Three.js в мятую вручную пластилиновую форму
+         * с чёткими лоу-поли гранями.
+         */
+        function sculptClay(geometry, wobble = 0.05, seed = 1.0) {
+            const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+            const pos = nonIndexed.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const y = pos.getY(i);
+                const z = pos.getZ(i);
+                const dx = clayNoise(x, y, z, seed) * wobble;
+                const dy = clayNoise(y, z, x, seed + 4.2) * wobble;
+                const dz = clayNoise(z, x, y, seed + 9.7) * wobble;
+                pos.setXYZ(i, x + dx, y + dy, z + dz);
+            }
+            nonIndexed.computeVertexNormals();
+            geometry.dispose();
+            return nonIndexed;
+        }
+
+        /**
+         * Создаёт матовый восково-пластилиновый материал.
+         */
+        function makeClayMat(hex, opts = {}) {
+            return new THREE.MeshStandardMaterial({
+                color: hex,
+                roughness: opts.roughness !== undefined ? opts.roughness : 0.78,
+                metalness: opts.metalness !== undefined ? opts.metalness : 0.04,
+                flatShading: true,
+                emissive: opts.emissive !== undefined ? opts.emissive : 0x000000,
+                emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0,
+                transparent: !!opts.transparent,
+                opacity: opts.opacity !== undefined ? opts.opacity : 1.0
+            });
+        }
+
+        function initMaterialsAndProtos() {
+            MATS.rust = makeClayMat(PALETTE.rust);
+            MATS.iron = makeClayMat(PALETTE.iron, { roughness: 0.68, metalness: 0.12 });
+            MATS.darkClay = makeClayMat(PALETTE.darkClay, { roughness: 0.84 });
+            MATS.slate = makeClayMat(PALETTE.slate);
+            MATS.teal = makeClayMat(PALETTE.teal);
+            MATS.ochre = makeClayMat(PALETTE.ochre);
+            MATS.coral = makeClayMat(PALETTE.coral);
+            MATS.sage = makeClayMat(PALETTE.sage);
+            MATS.sand = makeClayMat(PALETTE.sand);
+            MATS.woodDark = makeClayMat(PALETTE.woodDark);
+            MATS.cream = makeClayMat(PALETTE.cream);
+            MATS.copper = makeClayMat(PALETTE.copper, { roughness: 0.62, metalness: 0.14 });
+            MATS.gold = makeClayMat(PALETTE.gold, { roughness: 0.56, metalness: 0.16 });
+            MATS.ember = makeClayMat(PALETTE.ember, { emissive: 0xff5e14, emissiveIntensity: 0.85, roughness: 0.6 });
+            MATS.playerSuit = makeClayMat(PALETTE.playerSuit);
+            MATS.playerSkin = makeClayMat(PALETTE.playerSkin);
+            MATS.smoke = makeClayMat(PALETTE.smoke, { roughness: 0.9 });
+            MATS.glassClay = makeClayMat(0xd9ecee, { transparent: true, opacity: 0.42, roughness: 0.35 });
+            MATS.vortex = makeClayMat(0x7be0d6, {
+                emissive: 0x34b3a8,
+                emissiveIntensity: 0.45,
+                transparent: true,
+                opacity: 0.5,
+                roughness: 0.5
+            });
+
+            // Прототипы геометрий для мусора и продукции
+            ITEM_PROTOS.can = sculptClay(new THREE.CylinderGeometry(0.18, 0.21, 0.42, 7, 2), 0.045, 1.2);
+            ITEM_PROTOS.cog = sculptClay(new THREE.TorusGeometry(0.19, 0.08, 6, 7), 0.03, 2.5);
+            ITEM_PROTOS.bottle = sculptClay(new THREE.CylinderGeometry(0.11, 0.2, 0.46, 7, 2), 0.04, 3.7);
+            ITEM_PROTOS.blob = sculptClay(new THREE.DodecahedronGeometry(0.23, 0), 0.045, 5.1);
+            ITEM_PROTOS.tech = sculptClay(new THREE.BoxGeometry(0.38, 0.14, 0.3, 2, 1, 2), 0.03, 6.4);
+
+            // Переработанные кубы и выплавленные слитки
+            ITEM_PROTOS.cube = sculptClay(new THREE.BoxGeometry(0.42, 0.38, 0.42, 2, 2, 2), 0.022, 8.1);
+            ITEM_PROTOS.ingot = sculptClay(new THREE.CylinderGeometry(0.19, 0.27, 0.48, 4, 1), 0.02, 9.3);
+            ITEM_PROTOS.ingot.rotateZ(Math.PI * 0.5);
+            ITEM_PROTOS.ingot.rotateY(Math.PI * 0.25);
+
+            ITEM_PROTOS.smokeBall = sculptClay(new THREE.IcosahedronGeometry(0.22, 0), 0.035, 11.0);
+        }
+
+        /**
+         * Создаёт 3D-меш предмета заданного типа.
+         */
+        function createItemMesh(type) {
+            const group = new THREE.Group();
+            let mesh;
+
+            if (type === 'metal') {
+                const isCog = Math.random() < 0.45;
+                mesh = new THREE.Mesh(
+                    isCog ? ITEM_PROTOS.cog : ITEM_PROTOS.can,
+                    Math.random() < 0.6 ? MATS.rust : MATS.iron
+                );
+                if (isCog) mesh.rotation.x = Math.PI * 0.5;
+            } else if (type === 'plastic') {
+                const mats = [MATS.teal, MATS.coral, MATS.ochre];
+                const mat = mats[Math.floor(Math.random() * mats.length)];
+                mesh = new THREE.Mesh(Math.random() < 0.6 ? ITEM_PROTOS.bottle : ITEM_PROTOS.blob, mat);
+            } else if (type === 'tech') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.tech, MATS.sage);
+                const chip = new THREE.Mesh(
+                    ITEM_PROTOS.cube,
+                    MATS.ochre
+                );
+                chip.scale.set(0.38, 0.35, 0.38);
+                chip.position.y = 0.08;
+                group.add(chip);
+            } else if (type === 'cube_metal') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.cube, MATS.iron);
+            } else if (type === 'cube_plastic') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.cube, MATS.teal);
+            } else if (type === 'cube_tech') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.cube, MATS.sage);
+            } else if (type === 'slag') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.ingot, MATS.rust);
+            } else if (type === 'ingot') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.ingot, MATS.copper);
+            } else if (type === 'gold_ingot') {
+                mesh = new THREE.Mesh(ITEM_PROTOS.ingot, MATS.gold);
+            } else {
+                mesh = new THREE.Mesh(ITEM_PROTOS.blob, MATS.rust);
+            }
+
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+            return group;
+        }
+
+        function isRawTrash(type) {
+            return type === 'metal' || type === 'plastic' || type === 'tech';
+        }
+
+        function isCubeItem(type) {
+            return type === 'cube_metal' || type === 'cube_plastic' || type === 'cube_tech';
+        }
+
+        // =========================================================================
+        // ПОСТРОЙКА МИРА СВАЛКИ, ПЕРСОНАЖА И МОДЕЛЕЙ ЗАВОДА
+        // =========================================================================
+
+        function initScene() {
+            const canvas = document.getElementById('game-canvas');
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(PALETTE.bg);
+            scene.fog = new THREE.FogExp2(PALETTE.bg, 0.0135);
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 130);
+
+            // Мягкий студийный свет для пластилиновой диорамы
+            const hemiLight = new THREE.HemisphereLight(0xfff8ed, 0x8f7a66, 0.76);
+            hemiLight.position.set(0, 30, 0);
+            scene.add(hemiLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfff0db, 0.9);
+            sunLight.position.set(22, 34, 18);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 90;
+            const d = 34;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0006;
+            scene.add(sunLight);
+
+            const fillLight = new THREE.DirectionalLight(0xc2d8eb, 0.26);
+            fillLight.position.set(-20, 16, -18);
+            scene.add(fillLight);
+
+            raycaster = new THREE.Raycaster();
+            groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+            initMaterialsAndProtos();
+            buildClayTerrain();
+            buildJunkyardLandmarks();
+            buildGridMarkers();
+            buildPlayer();
+            updateGhostPreviewModel();
+
+            // Начальная россыпь мусора по свалке
+            for (let i = 0; i < 82; i++) {
+                spawnTrashAroundMounds(true);
+            }
+        }
+
+        /**
+         * Лепит рельеф свалки: ровная центральная глиняная площадка под завод
+         * и мягкие холмы по периметру.
+         */
+        function buildClayTerrain() {
+            const groundGeo = new THREE.PlaneGeometry(110, 110, 52, 52);
+            groundGeo.rotateX(-Math.PI * 0.5);
+            const nonIdx = groundGeo.toNonIndexed();
+            const pos = nonIdx.attributes.position;
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const dist = Math.max(Math.abs(x), Math.abs(z));
+                let y = 0;
+
+                if (dist > 23.5) {
+                    const t = Math.min(1, (dist - 23.5) / 18);
+                    const hill = (clayNoise(x * 0.08, 0, z * 0.08, 2.2) + 0.65) * 4.8 * t * t;
+                    y = hill;
+                } else {
+                    y = clayNoise(x * 0.25, 0, z * 0.25, 1.1) * 0.035;
+                }
+                pos.setY(i, y);
+            }
+            nonIdx.computeVertexNormals();
+            groundGeo.dispose();
+
+            const groundMesh = new THREE.Mesh(nonIdx, makeClayMat(PALETTE.ground, { roughness: 0.88 }));
+            groundMesh.receiveShadow = true;
+            scene.add(groundMesh);
+
+            // Центральная утоптанная площадка под цех
+            const yardSize = (GRID_HALF * 2 + 1) * CELL;
+            const yardGeo = sculptClay(new THREE.BoxGeometry(yardSize, 0.12, yardSize, 8, 1, 8), 0.018, 4.0);
+            const yardMesh = new THREE.Mesh(yardGeo, makeClayMat(PALETTE.groundYard, { roughness: 0.85 }));
+            yardMesh.position.y = -0.04;
+            yardMesh.receiveShadow = true;
+            scene.add(yardMesh);
+        }
+
+        /**
+         * Создаёт крупные живописные пластилиновые завалы старых машин, труб и покрышек,
+         * вокруг которых генерируется свежий мусор.
+         */
+        function buildJunkyardLandmarks() {
+            const moundConfigs = [
+                { x: -15.5, z: -13.5, r: 2.8, kind: 'car', rot: 0.5 },
+                { x: 16.0, z: -14.0, r: 2.7, kind: 'pipes', rot: -0.7 },
+                { x: -16.5, z: 14.5, r: 2.6, kind: 'tires', rot: 1.1 },
+                { x: 15.5, z: 15.0, r: 2.8, kind: 'tank', rot: 2.2 },
+                { x: 0.0, z: -17.5, r: 2.5, kind: 'pipes', rot: 0.2 },
+                // Два завала поближе к центру — удобно ставить Авто-пылесос прямо к конвейеру!
+                { x: -9.5, z: -7.5, r: 1.85, kind: 'mini', rot: 0.8 },
+                { x: 9.5, z: 5.5, r: 1.85, kind: 'mini', rot: -1.2 }
+            ];
+
+            moundConfigs.forEach((cfg, idx) => {
+                const group = new THREE.Group();
+                group.position.set(cfg.x, 0, cfg.z);
+                group.rotation.y = cfg.rot;
+
+                // Глиняно-мусорная насыпь в основании
+                const baseGeo = sculptClay(new THREE.CylinderGeometry(cfg.r * 0.7, cfg.r * 1.1, 0.85, 9, 2), 0.16, idx * 3.1);
+                const baseMesh = new THREE.Mesh(baseGeo, MATS.woodDark);
+                baseMesh.position.y = 0.35;
+                baseMesh.castShadow = true;
+                baseMesh.receiveShadow = true;
+                group.add(baseMesh);
+
+                if (cfg.kind === 'car') {
+                    // Смятый пластилиновый кузов старого фургона
+                    const hull = new THREE.Mesh(
+                        sculptClay(new THREE.BoxGeometry(3.2, 1.3, 1.8, 3, 2, 2), 0.12, 14),
+                        MATS.teal
+                    );
+                    hull.position.set(0, 1.0, 0);
+                    hull.rotation.z = 0.18;
+                    hull.castShadow = true;
+                    hull.receiveShadow = true;
+                    group.add(hull);
+
+                    const cabin = new THREE.Mesh(
+                        sculptClay(new THREE.BoxGeometry(1.6, 0.9, 1.6, 2, 2, 2), 0.09, 15),
+                        MATS.cream
+                    );
+                    cabin.position.set(-0.3, 1.8, 0);
+                    cabin.rotation.z = 0.18;
+                    cabin.castShadow = true;
+                    group.add(cabin);
+                } else if (cfg.kind === 'pipes') {
+                    // Гигантские гнутые ржавые трубы
+                    for (let p = 0; p < 3; p++) {
+                        const pipe = new THREE.Mesh(
+                            sculptClay(new THREE.CylinderGeometry(0.45, 0.48, 3.4, 9, 3), 0.08, 20 + p),
+                            p === 1 ? MATS.iron : MATS.rust
+                        );
+                        pipe.position.set((p - 1) * 0.65, 0.9 + (p % 2) * 0.45, 0);
+                        pipe.rotation.z = Math.PI * 0.42 + p * 0.12;
+                        pipe.rotation.y = p * 0.35;
+                        pipe.castShadow = true;
+                        pipe.receiveShadow = true;
+                        group.add(pipe);
+                    }
+                } else if (cfg.kind === 'tires' || cfg.kind === 'mini') {
+                    // Стопки пластилиновых покрышек и бочек
+                    const count = cfg.kind === 'mini' ? 3 : 5;
+                    for (let t = 0; t < count; t++) {
+                        const tire = new THREE.Mesh(
+                            sculptClay(new THREE.TorusGeometry(0.58, 0.24, 7, 10), 0.05, 30 + t),
+                            t % 2 === 0 ? MATS.darkClay : MATS.rust
+                        );
+                        tire.position.set(Math.sin(t * 2.1) * 0.45, 0.65 + t * 0.28, Math.cos(t * 2.1) * 0.4);
+                        tire.rotation.x = Math.PI * 0.5 + (t - 1) * 0.18;
+                        tire.castShadow = true;
+                        group.add(tire);
+                    }
+                } else if (cfg.kind === 'tank') {
+                    // Старая цистерна
+                    const boiler = new THREE.Mesh(
+                        sculptClay(new THREE.CylinderGeometry(1.05, 1.0, 2.9, 10, 3), 0.11, 41),
+                        MATS.ochre
+                    );
+                    boiler.position.set(0, 1.15, 0);
+                    boiler.rotation.z = 1.15;
+                    boiler.castShadow = true;
+                    boiler.receiveShadow = true;
+                    group.add(boiler);
+                }
+
+                scene.add(group);
+
+                // Блокируем клетки сетки прямо под большими кучами мусора
+                const minGX = Math.ceil((cfg.x - cfg.r * 0.72) / CELL);
+                const maxGX = Math.floor((cfg.x + cfg.r * 0.72) / CELL);
+                const minGZ = Math.ceil((cfg.z - cfg.r * 0.72) / CELL);
+                const maxGZ = Math.floor((cfg.z + cfg.r * 0.72) / CELL);
+                for (let gx = minGX; gx <= maxGX; gx++) {
+                    for (let gz = minGZ; gz <= maxGZ; gz++) {
+                        if (Math.abs(gx) <= GRID_HALF && Math.abs(gz) <= GRID_HALF) {
+                            state.buildings.set(`${gx},${gz}`, { type: 'obstacle', gx, gz });
+                        }
+                    }
+                }
+
+                state.junkMounds.push({
+                    x: cfg.x,
+                    z: cfg.z,
+                    r: cfg.r,
+                    group,
+                    squash: 0
+                });
+            });
+
+            // Декоративные столбики забора по углам двора
+            const fenceBound = (GRID_HALF + 1) * CELL;
+            const postGeo = sculptClay(new THREE.CylinderGeometry(0.16, 0.22, 1.5, 6, 2), 0.04, 55);
+            for (let i = -GRID_HALF; i <= GRID_HALF; i += 4) {
+                [
+                    [i * CELL, -fenceBound],
+                    [i * CELL, fenceBound],
+                    [-fenceBound, i * CELL],
+                    [fenceBound, i * CELL]
+                ].forEach(([px, pz]) => {
+                    if (Math.hypot(px, pz) < 6) return;
+                    const post = new THREE.Mesh(postGeo, MATS.woodDark);
+                    post.position.set(px, 0.65, pz);
+                    post.rotation.z = (Math.random() - 0.5) * 0.16;
+                    post.rotation.x = (Math.random() - 0.5) * 0.16;
+                    post.castShadow = true;
+                    scene.add(post);
+                });
+            }
+        }
+
+        /**
+         * Ненавязчивые глиняные точки сетки — видны только в режиме строительства.
+         */
+        function buildGridMarkers() {
+            gridDotsGroup = new THREE.Group();
+            const dotGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.04, 6);
+            const dotMat = makeClayMat(0x9e8c78, { transparent: true, opacity: 0.42 });
+
+            const positions = [];
+            for (let gx = -GRID_HALF; gx <= GRID_HALF; gx++) {
+                for (let gz = -GRID_HALF; gz <= GRID_HALF; gz++) {
+                    if (state.buildings.has(`${gx},${gz}`)) continue;
+                    positions.push([gx * CELL, gz * CELL]);
+                }
+            }
+
+            const instanced = new THREE.InstancedMesh(dotGeo, dotMat, positions.length);
+            const dummy = new THREE.Object3D();
+            positions.forEach(([x, z], idx) => {
+                dummy.position.set(x, 0.03, z);
+                dummy.updateMatrix();
+                instanced.setMatrixAt(idx, dummy.matrix);
+            });
+            gridDotsGroup.add(instanced);
+            gridDotsGroup.visible = false;
+            scene.add(gridDotsGroup);
+        }
+
+        /**
+         * Лепит пластилинового персонажа с прозрачным рюкзаком-колбой и грави-пылесосом.
+         */
+        function buildPlayer() {
+            const root = new THREE.Group();
+            const bodyGroup = new THREE.Group();
+            root.add(bodyGroup);
+
+            // Туловище в комбинезоне
+            const torso = new THREE.Mesh(
+                sculptClay(new THREE.CylinderGeometry(0.38, 0.46, 0.92, 9, 2), 0.03, 71),
+                MATS.playerSuit
+            );
+            torso.position.y = 0.72;
+            torso.castShadow = true;
+            bodyGroup.add(torso);
+
+            // Голова и пластилиновая каска-очки
+            const head = new THREE.Mesh(
+                sculptClay(new THREE.IcosahedronGeometry(0.34, 1), 0.02, 72),
+                MATS.playerSkin
+            );
+            head.position.y = 1.42;
+            head.castShadow = true;
+            bodyGroup.add(head);
+
+            const helmet = new THREE.Mesh(
+                sculptClay(new THREE.CylinderGeometry(0.32, 0.39, 0.25, 9, 1), 0.02, 73),
+                MATS.ochre
+            );
+            helmet.position.y = 1.62;
+            helmet.castShadow = true;
+            bodyGroup.add(helmet);
+
+            // Глазки-бусинки
+            const eyeGeo = new THREE.IcosahedronGeometry(0.055, 0);
+            [-0.12, 0.12].forEach(ex => {
+                const eye = new THREE.Mesh(eyeGeo, MATS.darkClay);
+                eye.position.set(ex, 1.43, 0.3);
+                bodyGroup.add(eye);
+            });
+
+            // Рюкзак-колба за спиной (показывает собранный мусор шариками внутри!)
+            const packBase = new THREE.Mesh(
+                sculptClay(new THREE.CylinderGeometry(0.28, 0.3, 0.16, 8, 1), 0.015, 74),
+                MATS.slate
+            );
+            packBase.position.set(0, 0.56, -0.45);
+            bodyGroup.add(packBase);
+
+            const packGlass = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.25, 0.25, 0.72, 9, 1),
+                MATS.glassClay
+            );
+            packGlass.position.set(0, 0.96, -0.45);
+            bodyGroup.add(packGlass);
+
+            const packCap = new THREE.Mesh(packBase.geometry, MATS.copper);
+            packCap.position.set(0, 1.34, -0.45);
+            bodyGroup.add(packCap);
+
+            // Цветные шарики внутри рюкзака (визуальный индикатор заполненности)
+            const ballGeo = sculptClay(new THREE.IcosahedronGeometry(0.09, 0), 0.015, 75);
+            const ballMats = [MATS.rust, MATS.teal, MATS.ochre, MATS.coral, MATS.sage];
+            for (let b = 0; b < 12; b++) {
+                const ball = new THREE.Mesh(ballGeo, ballMats[b % ballMats.length]);
+                const layer = Math.floor(b / 3);
+                const ang = (b % 3) * (Math.PI * 2 / 3) + layer * 0.7;
+                ball.position.set(
+                    Math.cos(ang) * 0.1,
+                    0.68 + layer * 0.15,
+                    -0.45 + Math.sin(ang) * 0.1
+                );
+                ball.visible = false;
+                bodyGroup.add(ball);
+                player.tankBalls.push(ball);
+            }
+
+            // Грави-пылесос в руках
+            const gunGroup = new THREE.Group();
+            gunGroup.position.set(0.36, 0.85, 0.25);
+
+            const gunBody = new THREE.Mesh(
+                sculptClay(new THREE.CylinderGeometry(0.14, 0.17, 0.72, 8, 1), 0.018, 76),
+                MATS.copper
+            );
+            gunBody.rotation.x = Math.PI * 0.5;
+            gunBody.castShadow = true;
+            gunGroup.add(gunBody);
+
+            // Раструб грави-пылесоса
+            const nozzle = new THREE.Mesh(
+                sculptClay(new THREE.CylinderGeometry(0.27, 0.13, 0.34, 9, 1), 0.02, 77),
+                MATS.slate
+            );
+            nozzle.rotation.x = Math.PI * 0.5;
+            nozzle.position.z = 0.46;
+            nozzle.castShadow = true;
+            gunGroup.add(nozzle);
+
+            const nozzleTip = new THREE.Object3D();
+            nozzleTip.position.set(0, 0, 0.66);
+            gunGroup.add(nozzleTip);
+            player.nozzleTip = nozzleTip;
+
+            // Вихревые кольца грави-луча
+            const vortexGroup = new THREE.Group();
+            vortexGroup.position.set(0, 0, 0.68);
+            vortexGroup.visible = false;
+            for (let r = 0; r < 4; r++) {
+                const radius = 0.24 + r * 0.24;
+                const ring = new THREE.Mesh(
+                    sculptClay(new THREE.TorusGeometry(radius, 0.045, 5, 10), 0.015, 80 + r),
+                    MATS.vortex
+                );
+                ring.position.z = r * 1.35 + 0.4;
+                vortexGroup.add(ring);
+                player.vortexRings.push(ring);
+            }
+            gunGroup.add(vortexGroup);
+            player.vortexGroup = vortexGroup;
+
+            bodyGroup.add(gunGroup);
+
+            // Короткие пластилиновые ножки
+            const footGeo = sculptClay(new THREE.BoxGeometry(0.22, 0.24, 0.34, 2, 1, 2), 0.02, 78);
+            const leftFoot = new THREE.Mesh(footGeo, MATS.darkClay);
+            leftFoot.position.set(-0.18, 0.12, 0);
+            leftFoot.castShadow = true;
+            const rightFoot = new THREE.Mesh(footGeo, MATS.darkClay);
+            rightFoot.position.set(0.18, 0.12, 0);
+            rightFoot.castShadow = true;
+            root.add(leftFoot, rightFoot);
+            player.leftFoot = leftFoot;
+            player.rightFoot = rightFoot;
+
+            root.position.copy(player.pos);
+            scene.add(root);
+            player.group = root;
+            player.bodyGroup = bodyGroup;
+        }
+
+        // =========================================================================
+        // 3D-МОДЕЛИ СТАНКОВ ЗАВОДА (КОНВЕЙЕР, ДРОБИЛКА, ПЕЧЬ, СКЛАД, АВТО-ПЫЛЕСОС)
+        // =========================================================================
+
+        function createBuildingVisual(type) {
+            const root = new THREE.Group();
+            const animParts = {};
+
+            if (type === 'conveyor') {
+                // Боковые бортики конвейера
+                const railGeo = sculptClay(new THREE.BoxGeometry(0.18, 0.28, 1.96, 2, 1, 3), 0.016, 101);
+                [-0.66, 0.66].forEach(rx => {
+                    const rail = new THREE.Mesh(railGeo, MATS.slate);
+                    rail.position.set(rx, 0.2, 0);
+                    rail.castShadow = true;
+                    rail.receiveShadow = true;
+                    root.add(rail);
+                });
+
+                // Полотно ленты
+                const bed = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(1.18, 0.18, 1.98, 2, 1, 3), 0.012, 102),
+                    MATS.darkClay
+                );
+                bed.position.y = 0.16;
+                bed.receiveShadow = true;
+                root.add(bed);
+
+                // Движущиеся пластилиновые шевроны направления (+Z)
+                animParts.slats = [];
+                const slatGeo = sculptClay(new THREE.BoxGeometry(0.92, 0.06, 0.18, 2, 1, 1), 0.01, 103);
+                for (let s = 0; s < 3; s++) {
+                    const slat = new THREE.Mesh(slatGeo, MATS.ochre);
+                    slat.position.set(0, 0.27, -0.66 + s * 0.66);
+                    root.add(slat);
+                    animParts.slats.push(slat);
+                }
+            } else if (type === 'recycler') {
+                // Фундамент
+                const pad = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(1.86, 0.22, 1.86, 2, 1, 2), 0.02, 110),
+                    MATS.slate
+                );
+                pad.position.y = 0.11;
+                pad.receiveShadow = true;
+                root.add(pad);
+
+                // Корпус переработчика
+                const body = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(1.52, 1.05, 1.38, 2, 2, 2), 0.035, 111),
+                    MATS.sage
+                );
+                body.position.set(0, 0.72, -0.08);
+                body.castShadow = true;
+                body.receiveShadow = true;
+                root.add(body);
+
+                // Верхняя приёмная воронка
+                const hopper = new THREE.Mesh(
+                    sculptClay(new THREE.CylinderGeometry(0.76, 0.46, 0.48, 8, 1), 0.03, 112),
+                    MATS.rust
+                );
+                hopper.position.set(0, 1.42, -0.08);
+                hopper.castShadow = true;
+                root.add(hopper);
+
+                // Два зубчатых вала внутри воронки
+                const rollerGeo = sculptClay(new THREE.CylinderGeometry(0.2, 0.2, 0.85, 7, 2), 0.03, 113);
+                rollerGeo.rotateZ(Math.PI * 0.5);
+                const r1 = new THREE.Mesh(rollerGeo, MATS.iron);
+                const r2 = new THREE.Mesh(rollerGeo, MATS.iron);
+                r1.position.set(0, 1.28, -0.24);
+                r2.position.set(0, 1.28, 0.08);
+                root.add(r1, r2);
+                animParts.rollers = [r1, r2];
+
+                // Выходной жёлоб (+Z)
+                const chute = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(0.76, 0.36, 0.54, 2, 1, 1), 0.02, 114),
+                    MATS.ochre
+                );
+                chute.position.set(0, 0.42, 0.72);
+                chute.castShadow = true;
+                root.add(chute);
+            } else if (type === 'furnace') {
+                // Каменная подошва
+                const pad = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(1.88, 0.24, 1.88, 2, 1, 2), 0.025, 120),
+                    MATS.darkClay
+                );
+                pad.position.y = 0.12;
+                pad.receiveShadow = true;
+                root.add(pad);
+
+                // Купольная пластилиновая печь
+                const dome = new THREE.Mesh(
+                    sculptClay(new THREE.CylinderGeometry(0.62, 0.84, 1.35, 9, 2), 0.045, 121),
+                    MATS.rust
+                );
+                dome.position.set(0, 0.86, -0.08);
+                dome.castShadow = true;
+                dome.receiveShadow = true;
+                root.add(dome);
+
+                // Обруч печи
+                const belt = new THREE.Mesh(
+                    sculptClay(new THREE.TorusGeometry(0.74, 0.08, 6, 10), 0.015, 122),
+                    MATS.iron
+                );
+                belt.rotation.x = Math.PI * 0.5;
+                belt.position.set(0, 0.78, -0.08);
+                root.add(belt);
+
+                // Светящееся жерло топки
+                const hearth = new THREE.Mesh(
+                    sculptClay(new THREE.SphereGeometry(0.36, 7, 5), 0.02, 123),
+                    MATS.ember.clone()
+                );
+                hearth.position.set(0, 0.62, 0.48);
+                root.add(hearth);
+                animParts.hearthMat = hearth.material;
+                animParts.hearthMat.emissiveIntensity = 0.22;
+
+                // Труба дымохода
+                const chimney = new THREE.Mesh(
+                    sculptClay(new THREE.CylinderGeometry(0.24, 0.2, 0.85, 8, 2), 0.025, 124),
+                    MATS.iron
+                );
+                chimney.position.set(-0.26, 1.78, -0.22);
+                chimney.castShadow = true;
+                root.add(chimney);
+
+                // Выходной лоток (+Z)
+                const tray = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(0.74, 0.24, 0.52, 2, 1, 1), 0.018, 125),
+                    MATS.copper
+                );
+                tray.position.set(0, 0.34, 0.74);
+                tray.castShadow = true;
+                root.add(tray);
+            } else if (type === 'storage') {
+                // Деревянно-глиняный поддон склада
+                const pallet = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(1.88, 0.26, 1.88, 3, 1, 3), 0.025, 130),
+                    MATS.sand
+                );
+                pallet.position.y = 0.13;
+                pallet.castShadow = true;
+                pallet.receiveShadow = true;
+                root.add(pallet);
+
+                // Угловые столбики
+                const postGeo = sculptClay(new THREE.CylinderGeometry(0.11, 0.13, 1.05, 6, 1), 0.018, 131);
+                [[-0.76, -0.76], [0.76, -0.76], [-0.76, 0.76], [0.76, 0.76]].forEach(([px, pz]) => {
+                    const post = new THREE.Mesh(postGeo, MATS.woodDark);
+                    post.position.set(px, 0.62, pz);
+                    post.castShadow = true;
+                    root.add(post);
+                });
+
+                // Визуальные стопки накопленных блоков и слитков на паллете
+                animParts.crates = [];
+                for (let c = 0; c < 12; c++) {
+                    const layer = Math.floor(c / 4);
+                    const slot = c % 4;
+                    const sx = (slot % 2 === 0 ? -0.32 : 0.32);
+                    const sz = (slot < 2 ? -0.32 : 0.32);
+                    const isIngot = c % 2 === 1;
+                    const itemMesh = new THREE.Mesh(
+                        isIngot ? ITEM_PROTOS.ingot : ITEM_PROTOS.cube,
+                        isIngot ? MATS.gold : MATS.teal
+                    );
+                    itemMesh.position.set(sx, 0.43 + layer * 0.34, sz);
+                    itemMesh.visible = false;
+                    itemMesh.castShadow = true;
+                    root.add(itemMesh);
+                    animParts.crates.push(itemMesh);
+                }
+            } else if (type === 'autovac') {
+                // Опорная станина авто-пылесоса
+                const base = new THREE.Mesh(
+                    sculptClay(new THREE.CylinderGeometry(0.68, 0.86, 0.46, 9, 1), 0.025, 140),
+                    MATS.slate
+                );
+                base.position.y = 0.23;
+                base.castShadow = true;
+                base.receiveShadow = true;
+                root.add(base);
+
+                // Фиксированный выходной жёлоб (+Z) на высоте конвейера
+                const chute = new THREE.Mesh(
+                    sculptClay(new THREE.BoxGeometry(0.68, 0.32, 0.62, 2, 1, 1), 0.02, 141),
+                    MATS.ochre
+                );
+                chute.position.set(0, 0.34, 0.68);
+                chute.castShadow = true;
+                root.add(chute);
+
+                // Вращающаяся башня с раструбом
+                const turret = new THREE.Group();
+                turret.position.y = 0.88;
+
+                const dome = new THREE.Mesh(
+                    sculptClay(new THREE.IcosahedronGeometry(0.48, 1), 0.025, 142),
+                    MATS.teal
+                );
+                dome.castShadow = true;
+                turret.add(dome);
+
+                const barrel = new THREE.Mesh(
+                    sculptClay(new THREE.CylinderGeometry(0.28, 0.15, 0.56, 8, 1), 0.02, 143),
+                    MATS.copper
+                );
+                barrel.rotation.x = Math.PI * 0.5;
+                barrel.position.z = 0.52;
+                barrel.castShadow = true;
+                turret.add(barrel);
+
+                // Мини-кольцо вихря на башне
+                const miniRing = new THREE.Mesh(
+                    sculptClay(new THREE.TorusGeometry(0.32, 0.04, 5, 9), 0.012, 144),
+                    MATS.vortex
+                );
+                miniRing.position.z = 0.96;
+                miniRing.visible = false;
+                turret.add(miniRing);
+
+                root.add(turret);
+                animParts.turret = turret;
+                animParts.miniRing = miniRing;
+            }
+
+            // Стрелка направления выхода (для всех направленных модулей, кроме Склада)
+            if (type !== 'storage') {
+                const arrowGeo = new THREE.ConeGeometry(0.24, 0.42, 4);
+                arrowGeo.rotateX(Math.PI * 0.5);
+                const arrow = new THREE.Mesh(arrowGeo, MATS.cream);
+                arrow.position.set(0, 0.14, 1.05);
+                root.add(arrow);
+                animParts.arrow = arrow;
+            }
+
+            return { root, animParts };
+        }
+
+        /**
+         * Перестраивает полупрозрачный силуэт предпросмотра постройки.
+         */
+        function updateGhostPreviewModel() {
+            if (ghostGroup) {
+                scene.remove(ghostGroup);
+                ghostGroup = null;
+            }
+            ghostMats = [];
+
+            if (state.tool === 'vac') {
+                if (gridDotsGroup) gridDotsGroup.visible = false;
+                return;
+            }
+
+            if (gridDotsGroup) gridDotsGroup.visible = true;
+
+            ghostGroup = new THREE.Group();
+            if (state.tool === 'demolish') {
+                const ring = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.94, 0.25, 1.94),
+                    makeClayMat(0xd9534f, { transparent: true, opacity: 0.45 })
+                );
+                ring.position.y = 0.14;
+                ghostMats.push(ring.material);
+                ghostGroup.add(ring);
+            } else {
+                const built = createBuildingVisual(state.tool);
+                ghostInner = built.root;
+                ghostInner.traverse(obj => {
+                    if (obj.isMesh) {
+                        const m = obj.material.clone();
+                        m.transparent = true;
+                        m.opacity = 0.58;
+                        obj.material = m;
+                        obj.castShadow = false;
+                        obj.receiveShadow = false;
+                        ghostMats.push(m);
+                    }
+                });
+                ghostGroup.add(ghostInner);
+            }
+
+            ghostGroup.rotation.y = DIR_ROT[state.buildDir];
+            ghostGroup.visible = false;
+            scene.add(ghostGroup);
+        }
+
+        // =========================================================================
+        // СПАВН МУСОРА, СТРОИТЕЛЬСТВО И ЛОГИКА ЗАВОДА
+        // =========================================================================
+
+        function spawnTrashAroundMounds(initial = false) {
+            if (state.freeItems.length >= MAX_FREE_TRASH) return;
+            const mound = state.junkMounds[Math.floor(Math.random() * state.junkMounds.length)];
+            const angle = Math.random() * Math.PI * 2;
+            const dist = mound.r + 0.6 + Math.random() * (initial ? 6.5 : 2.2);
+            const x = THREE.MathUtils.clamp(mound.x + Math.cos(angle) * dist, -27, 27);
+            const z = THREE.MathUtils.clamp(mound.z + Math.sin(angle) * dist, -27, 27);
+
+            // Не спавним прямо поверх уже стоящего станка
+            const gx = Math.round(x / CELL);
+            const gz = Math.round(z / CELL);
+            if (state.buildings.has(`${gx},${gz}`) && initial) {
+                const b = state.buildings.get(`${gx},${gz}`);
+                if (b.type !== 'obstacle') return;
+            }
+
+            const roll = Math.random();
+            const type = roll < 0.45 ? 'metal' : (roll < 0.84 ? 'plastic' : 'tech');
+
+            const startPos = initial
+                ? new THREE.Vector3(x, 0.25 + Math.random() * 0.4, z)
+                : new THREE.Vector3(mound.x + Math.cos(angle) * (mound.r * 0.7), 1.5, mound.z + Math.sin(angle) * (mound.r * 0.7));
+
+            const startVel = initial
+                ? new THREE.Vector3(0, 0, 0)
+                : new THREE.Vector3(Math.cos(angle) * (2.2 + Math.random() * 2.0), 3.4, Math.sin(angle) * (2.2 + Math.random() * 2.0));
+
+            if (!initial) mound.squash = 0.26;
+            spawnFreeItem(type, startPos, startVel);
+        }
+
+        function spawnFreeItem(type, pos, vel = new THREE.Vector3()) {
+            const mesh = createItemMesh(type);
+            mesh.position.copy(pos);
+            mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+            scene.add(mesh);
+
+            const item = {
+                type,
+                mesh,
+                pos: pos.clone(),
+                vel: vel.clone(),
+                rotVel: new THREE.Vector3(
+                    (Math.random() - 0.5) * 3,
+                    (Math.random() - 0.5) * 3,
+                    (Math.random() - 0.5) * 3
+                ),
+                beingSucked: false,
+                suckCooldown: 0.25
+            };
+            state.freeItems.push(item);
+            return item;
+        }
+
+        function removeFreeItem(index) {
+            const it = state.freeItems[index];
+            scene.remove(it.mesh);
+            state.freeItems.splice(index, 1);
+        }
+
+        function canPlaceAt(gx, gz, tool) {
+            if (Math.abs(gx) > GRID_HALF || Math.abs(gz) > GRID_HALF) return false;
+            const key = `${gx},${gz}`;
+            const existing = state.buildings.get(key);
+
+            if (existing) {
+                // Позволяем бесплатно развернуть уже стоящий конвейер одним кликом!
+                if (tool === 'conveyor' && existing.type === 'conveyor' && existing.dir !== state.buildDir) {
+                    return true;
+                }
+                return false;
+            }
+            const cost = COSTS[tool] || 0;
+            return state.resources >= cost;
+        }
+
+        function tryBuildOrDemolish(gx, gz) {
+            if (Math.abs(gx) > GRID_HALF || Math.abs(gz) > GRID_HALF) return;
+            const key = `${gx},${gz}`;
+
+            if (state.tool === 'demolish') {
+                const b = state.buildings.get(key);
+                if (!b || b.type === 'obstacle') return;
+
+                // Возвращаем 100% материалов
+                addResources(COSTS[b.type] || 0);
+
+                // Если на конвейере были предметы — аккуратно роняем их на землю
+                if (b.beltItems && b.beltItems.length) {
+                    b.beltItems.forEach(bi => {
+                        scene.remove(bi.mesh);
+                        spawnFreeItem(bi.type, new THREE.Vector3(gx * CELL, 0.5, gz * CELL));
+                    });
+                }
+
+                scene.remove(b.root);
+                state.buildings.delete(key);
+                return;
+            }
+
+            if (!COSTS[state.tool]) return;
+            const existing = state.buildings.get(key);
+
+            // Мгновенный разворот существующего конвейера
+            if (existing && existing.type === 'conveyor' && state.tool === 'conveyor') {
+                if (existing.dir !== state.buildDir) {
+                    existing.dir = state.buildDir;
+                    existing.root.rotation.y = DIR_ROT[existing.dir];
+                    existing.squash = 0.24;
+                }
+                return;
+            }
+
+            if (existing) return;
+            const cost = COSTS[state.tool];
+            if (state.resources < cost) return;
+
+            addResources(-cost);
+
+            const { root, animParts } = createBuildingVisual(state.tool);
+            root.position.set(gx * CELL, 0, gz * CELL);
+            root.rotation.y = state.tool === 'storage' ? 0 : DIR_ROT[state.buildDir];
+            if (animParts.arrow) animParts.arrow.visible = false; // В построенном виде шевроны/лотки сами показывают выход
+            scene.add(root);
+
+            const building = {
+                type: state.tool,
+                gx,
+                gz,
+                dir: state.buildDir,
+                root,
+                animParts,
+                squash: 0.32,
+                beltItems: [],      // Для конвейера: { type, mesh, progress, sideOffset, movedTick }
+                queue: [],          // Очередь сырья в станке
+                processing: null,   // Текущий обрабатываемый предмет
+                timer: 0,
+                readyOutput: null,  // Готовый продукт, ждущий освобождения выхода
+                storedCount: 0,     // Для визуального заполнения Склада
+                smokeTimer: 0
+            };
+
+            state.buildings.set(key, building);
+
+            // Если игрок стоит прямо на клетке новой высокой постройки — мягко отодвигаем
+            if (state.tool !== 'conveyor') {
+                const dx = player.pos.x - gx * CELL;
+                const dz = player.pos.z - gz * CELL;
+                const dist = Math.hypot(dx, dz);
+                if (dist < 1.35) {
+                    const nx = dist > 0.01 ? dx / dist : 0;
+                    const nz = dist > 0.01 ? dz / dist : 1;
+                    player.pos.x = gx * CELL + nx * 1.45;
+                    player.pos.z = gz * CELL + nz * 1.45;
+                }
+            }
+        }
+
+        /**
+         * Попытка передать предмет в здание на клетке (gx, gz).
+         * Возвращает true, если здание приняло предмет.
+         */
+        function feedItemToBuilding(b, itemType, fromWorldPos = null) {
+            if (!b || b.type === 'obstacle') return false;
+
+            if (b.type === 'conveyor') {
+                // Проверяем свободное место в начале или середине ленты
+                if (b.beltItems.length >= 2) return false;
+                if (b.beltItems.length === 1 && b.beltItems[0].progress < 0.46) return false;
+
+                let sideOffset = 0;
+                if (fromWorldPos) {
+                    const relX = fromWorldPos.x - b.gx * CELL;
+                    const relZ = fromWorldPos.z - b.gz * CELL;
+                    // Боковое смещение при подаче сбоку на конвейер
+                    const perpX = -DIR_Z[b.dir];
+                    const perpZ = DIR_X[b.dir];
+                    sideOffset = THREE.MathUtils.clamp(relX * perpX + relZ * perpZ, -0.55, 0.55);
+                }
+
+                const mesh = createItemMesh(itemType);
+                scene.add(mesh);
+                const beltItem = {
+                    type: itemType,
+                    mesh,
+                    progress: 0.05,
+                    sideOffset,
+                    movedTick: false
+                };
+                b.beltItems.push(beltItem);
+                // Сортируем от переднего края (progress ближе к 1) к заднему (0)
+                b.beltItems.sort((a, c) => c.progress - a.progress);
+                positionBeltItemMesh(b, beltItem);
+                return true;
+            }
+
+            if (b.type === 'recycler') {
+                if (!isRawTrash(itemType)) return false;
+                if (b.queue.length >= 5) return false;
+                b.queue.push(itemType);
+                b.squash = 0.22;
+                return true;
+            }
+
+            if (b.type === 'furnace') {
+                if (!isRawTrash(itemType) && !isCubeItem(itemType)) return false;
+                if (b.queue.length >= 5) return false;
+                b.queue.push(itemType);
+                b.squash = 0.22;
+                return true;
+            }
+
+            if (b.type === 'storage') {
+                const gain = ITEM_VALUES[itemType] || 2;
+                addResources(gain);
+                b.storedCount++;
+                b.squash = 0.26;
+                updateStorageCrates(b);
+                spawnSparkle(new THREE.Vector3(b.gx * CELL, 1.1, b.gz * CELL), PALETTE.gold);
+                return true;
+            }
+
+            return false;
+        }
+
+        function updateStorageCrates(b) {
+            if (!b.animParts.crates) return;
+            const visibleCount = Math.min(b.animParts.crates.length, Math.ceil(b.storedCount / 2));
+            for (let i = 0; i < b.animParts.crates.length; i++) {
+                b.animParts.crates[i].visible = i < visibleCount;
+            }
+        }
+
+        function positionBeltItemMesh(b, bi) {
+            const cx = b.gx * CELL;
+            const cz = b.gz * CELL;
+            const fx = DIR_X[b.dir];
+            const fz = DIR_Z[b.dir];
+            const px = -fz;
+            const pz = fx;
+
+            const along = (bi.progress - 0.5) * CELL;
+            const lateral = bi.sideOffset * (1.0 - Math.min(1, bi.progress * 1.6));
+            bi.mesh.position.set(
+                cx + fx * along + px * lateral,
+                0.48,
+                cz + fz * along + pz * lateral
+            );
+            bi.mesh.rotation.y = DIR_ROT[b.dir];
+        }
+
+        /**
+         * Выдаёт готовый предмет из выходного жёлоба станка вперёд по направлению b.dir.
+         */
+        function tryOutputFromMachine(b, outType) {
+            const nx = b.gx + DIR_X[b.dir];
+            const nz = b.gz + DIR_Z[b.dir];
+            const neighbor = state.buildings.get(`${nx},${nz}`);
+            const chuteWorld = new THREE.Vector3(
+                b.gx * CELL + DIR_X[b.dir] * 0.95,
+                0.55,
+                b.gz * CELL + DIR_Z[b.dir] * 0.95
+            );
+
+            if (neighbor) {
+                if (feedItemToBuilding(neighbor, outType, chuteWorld)) {
+                    b.squash = 0.2;
+                    return true;
+                }
+                return false; // Выход пока занят — ждём освобождения конвейера/станка
+            }
+
+            // Если перед станком пустая земля — выбрасываем готовый предмет на пол (но не бесконечно в кучу)
+            let nearbyOnTile = 0;
+            for (let i = 0; i < state.freeItems.length; i++) {
+                const fi = state.freeItems[i];
+                if (Math.hypot(fi.pos.x - nx * CELL, fi.pos.z - nz * CELL) < 1.1) nearbyOnTile++;
+            }
+            if (nearbyOnTile >= 5) return false;
+
+            const ejectVel = new THREE.Vector3(
+                DIR_X[b.dir] * 2.2 + (Math.random() - 0.5) * 0.4,
+                1.6,
+                DIR_Z[b.dir] * 2.2 + (Math.random() - 0.5) * 0.4
+            );
+            spawnFreeItem(outType, chuteWorld, ejectVel);
+            b.squash = 0.2;
+            return true;
+        }
+
+        /**
+         * Обновление всей автоматики завода: конвейеров, дробилок, печей и авто-пылесосов.
+         */
+        function updateFactory(dt, time) {
+            // Сбрасываем флаг перемещения предметов на лентах в этом кадре
+            state.buildings.forEach(b => {
+                if (b.type === 'conveyor') {
+                    for (let i = 0; i < b.beltItems.length; i++) {
+                        b.beltItems[i].movedTick = false;
+                    }
+                }
+            });
+
+            state.buildings.forEach(b => {
+                if (b.type === 'obstacle') return;
+
+                // Плавное затухание пластилинового squash & stretch
+                if (b.squash > 0.001) {
+                    b.squash = Math.max(0, b.squash - dt * 1.7);
+                    const s = Math.sin(b.squash * Math.PI * 3.2) * b.squash * 0.55;
+                    b.root.scale.set(1 + s, 1 - s * 1.15, 1 + s);
+                } else {
+                    b.root.scale.set(1, 1, 1);
+                }
+
+                // 1. КОНВЕЙЕР
+                if (b.type === 'conveyor') {
+                    // Анимация шевронов на полотне
+                    const slats = b.animParts.slats;
+                    for (let s = 0; s < slats.length; s++) {
+                        const phase = ((time * 0.85 + s / 3) % 1);
+                        slats[s].position.z = -0.82 + phase * 1.64;
+                    }
+
+                    const beltSpeed = 0.85; // Клеток в секунду
+                    for (let i = 0; i < b.beltItems.length; i++) {
+                        const bi = b.beltItems[i];
+                        if (bi.movedTick) continue;
+
+                        const maxProg = i === 0 ? 1.02 : Math.max(0.05, b.beltItems[i - 1].progress - 0.5);
+                        bi.progress = Math.min(maxProg, bi.progress + beltSpeed * dt);
+                        bi.movedTick = true;
+
+                        if (bi.progress >= 1.0) {
+                            const nx = b.gx + DIR_X[b.dir];
+                            const nz = b.gz + DIR_Z[b.dir];
+                            const neighbor = state.buildings.get(`${nx},${nz}`);
+                            const worldPos = bi.mesh.position.clone();
+
+                            if (neighbor) {
+                                if (feedItemToBuilding(neighbor, bi.type, worldPos)) {
+                                    scene.remove(bi.mesh);
+                                    b.beltItems.splice(i, 1);
+                                    i--;
+                                    continue;
+                                } else {
+                                    bi.progress = 0.98;
+                                }
+                            } else {
+                                // Сход с конца конвейера на землю
+                                scene.remove(bi.mesh);
+                                b.beltItems.splice(i, 1);
+                                i--;
+                                spawnFreeItem(
+                                    bi.type,
+                                    worldPos,
+                                    new THREE.Vector3(DIR_X[b.dir] * 1.7, 0.8, DIR_Z[b.dir] * 1.7)
+                                );
+                                continue;
+                            }
+                        }
+
+                        positionBeltItemMesh(b, bi);
+                    }
+                }
+
+                // 2. ПЕРЕРАБОТЧИК (ДРОБИЛКА)
+                else if (b.type === 'recycler') {
+                    if (b.readyOutput) {
+                        if (tryOutputFromMachine(b, b.readyOutput)) {
+                            b.readyOutput = null;
+                        }
+                    }
+
+                    if (!b.processing && !b.readyOutput && b.queue.length > 0) {
+                        b.processing = b.queue.shift();
+                        b.timer = 1.25;
+                    }
+
+                    if (b.processing) {
+                        b.timer -= dt;
+                        // Вращаем дробящие валы и слегка покачиваем корпус
+                        b.animParts.rollers[0].rotation.x += dt * 9;
+                        b.animParts.rollers[1].rotation.x -= dt * 9;
+                        const wob = Math.sin(time * 22) * 0.035;
+                        b.root.scale.set(1 + wob, 1 - wob, 1 + wob);
+
+                        if (b.timer <= 0) {
+                            const outMap = {
+                                metal: 'cube_metal',
+                                plastic: 'cube_plastic',
+                                tech: 'cube_tech'
+                            };
+                            b.readyOutput = outMap[b.processing] || 'cube_metal';
+                            b.processing = null;
+                            if (tryOutputFromMachine(b, b.readyOutput)) {
+                                b.readyOutput = null;
+                            }
+                        }
+                    }
+                }
+
+                // 3. ПЕЧЬ
+                else if (b.type === 'furnace') {
+                    if (b.readyOutput) {
+                        if (tryOutputFromMachine(b, b.readyOutput)) {
+                            b.readyOutput = null;
+                        }
+                    }
+
+                    if (!b.processing && !b.readyOutput && b.queue.length > 0) {
+                        b.processing = b.queue.shift();
+                        b.timer = 1.65;
+                    }
+
+                    if (b.processing) {
+                        b.timer -= dt;
+                        b.animParts.hearthMat.emissiveIntensity = 0.78 + Math.sin(time * 14) * 0.2;
+                        const breath = Math.sin(time * 10) * 0.025;
+                        b.root.scale.set(1 + breath, 1 - breath * 0.8, 1 + breath);
+
+                        // Пластилиновые шарики дыма из трубы
+                        b.smokeTimer -= dt;
+                        if (b.smokeTimer <= 0) {
+                            b.smokeTimer = 0.34;
+                            const chimneyLocal = new THREE.Vector3(-0.26, 2.25, -0.22);
+                            chimneyLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), DIR_ROT[b.dir]);
+                            spawnSmokePuff(new THREE.Vector3(
+                                b.gx * CELL + chimneyLocal.x,
+                                chimneyLocal.y,
+                                b.gz * CELL + chimneyLocal.z
+                            ));
+                        }
+
+                        if (b.timer <= 0) {
+                            if (b.processing === 'cube_tech') b.readyOutput = 'gold_ingot';
+                            else if (isCubeItem(b.processing)) b.readyOutput = 'ingot';
+                            else b.readyOutput = 'slag';
+
+                            b.processing = null;
+                            if (tryOutputFromMachine(b, b.readyOutput)) {
+                                b.readyOutput = null;
+                            }
+                        }
+                    } else {
+                        b.animParts.hearthMat.emissiveIntensity = 0.18;
+                    }
+                }
+
+                // 4. АВТО-ПЫЛЕСОС
+                else if (b.type === 'autovac') {
+                    if (b.readyOutput) {
+                        if (tryOutputFromMachine(b, b.readyOutput)) {
+                            b.readyOutput = null;
+                        }
+                    }
+
+                    if (!b.readyOutput && b.queue.length > 0) {
+                        b.timer -= dt;
+                        if (b.timer <= 0) {
+                            b.readyOutput = b.queue.shift();
+                            if (tryOutputFromMachine(b, b.readyOutput)) {
+                                b.readyOutput = null;
+                            }
+                        }
+                    }
+
+                    // Поиск ближайшего сырого мусора в радиусе 8.5 единиц
+                    let nearest = null;
+                    let bestDist = 8.5;
+                    const bx = b.gx * CELL;
+                    const bz = b.gz * CELL;
+
+                    if (b.queue.length < 3) {
+                        for (let i = 0; i < state.freeItems.length; i++) {
+                            const fi = state.freeItems[i];
+                            if (!isRawTrash(fi.type)) continue;
+                            const d = Math.hypot(fi.pos.x - bx, fi.pos.z - bz);
+                            if (d < bestDist) {
+                                bestDist = d;
+                                nearest = { item: fi, idx: i, dist: d };
+                            }
+                        }
+                    }
+
+                    if (nearest) {
+                        const targetAngleWorld = Math.atan2(nearest.item.pos.x - bx, nearest.item.pos.z - bz);
+                        const localDesired = targetAngleWorld - DIR_ROT[b.dir];
+                        let diff = localDesired - b.animParts.turret.rotation.y;
+                        while (diff > Math.PI) diff -= Math.PI * 2;
+                        while (diff < -Math.PI) diff += Math.PI * 2;
+                        b.animParts.turret.rotation.y += diff * Math.min(1, dt * 8);
+
+                        b.animParts.miniRing.visible = true;
+                        b.animParts.miniRing.rotation.z += dt * 9;
+
+                        // Притягиваем предмет к соплу башни
+                        const nozzleWorld = new THREE.Vector3(
+                            bx + Math.sin(targetAngleWorld) * 0.75,
+                            1.0,
+                            bz + Math.cos(targetAngleWorld) * 0.75
+                        );
+                        const toNozzle = nozzleWorld.clone().sub(nearest.item.pos);
+                        const distToNozzle = toNozzle.length();
+
+                        if (distToNozzle < 0.75) {
+                            b.queue.push(nearest.item.type);
+                            b.timer = 0.25;
+                            b.squash = 0.2;
+                            removeFreeItem(nearest.idx);
+                        } else {
+                            toNozzle.normalize();
+                            nearest.item.beingSucked = true;
+                            nearest.item.vel.lerp(toNozzle.multiplyScalar(8.5), Math.min(1, dt * 8));
+                            nearest.item.vel.y += Math.sin(time * 16) * 0.15;
+                        }
+                    } else {
+                        b.animParts.miniRing.visible = false;
+                    }
+                }
+            });
+        }
+
+        // =========================================================================
+        // ГРАВИ-ПЫЛЕСОС ИГРОКА: ВСАСЫВАНИЕ И ТОЧНАЯ ПОДАЧА МУСОРА
+        // =========================================================================
+
+        function updateGravityVacuum(dt, time) {
+            const isSucking = state.tool === 'vac' && (input.lmbDown || input.touchVacuuming) && state.tank.length < TANK_CAPACITY;
+            player.vortexGroup.visible = isSucking;
+
+            if (isSucking) {
+                for (let r = 0; r < player.vortexRings.length; r++) {
+                    const ring = player.vortexRings[r];
+                    ring.rotation.z += dt * (7 + r * 2.5) * (r % 2 === 0 ? 1 : -1);
+                    const pulse = 1 + Math.sin(time * 14 - r * 1.1) * 0.12;
+                    ring.scale.set(pulse, pulse, 1);
+                }
+
+                const nozzlePos = new THREE.Vector3();
+                player.nozzleTip.getWorldPosition(nozzlePos);
+
+                const aimDir = new THREE.Vector3(
+                    Math.sin(player.yaw),
+                    0,
+                    Math.cos(player.yaw)
+                ).normalize();
+
+                for (let i = state.freeItems.length - 1; i >= 0; i--) {
+                    const it = state.freeItems[i];
+                    if (it.suckCooldown > 0) continue;
+
+                    const toItem = new THREE.Vector3().subVectors(it.pos, nozzlePos);
+                    const dist = toItem.length();
+                    if (dist > 10.2) continue;
+
+                    const flatToItem = new THREE.Vector3(toItem.x, 0, toItem.z).normalize();
+                    const dot = flatToItem.dot(aimDir);
+                    const nearCursor = it.pos.distanceTo(input.aimWorld) < 2.9;
+
+                    if (dist < 1.9 || dot > 0.52 || nearCursor) {
+                        it.beingSucked = true;
+
+                        if (dist < 0.88 && state.tank.length < TANK_CAPACITY) {
+                            // Всосали предмет в бак!
+                            state.tank.push(it.type);
+                            // +1 базовый материал сразу от фильтрации пылесосом (защита от тупика)
+                            addResources(1);
+                            updateTankUI();
+                            removeFreeItem(i);
+                            player.bodyGroup.scale.set(1.12, 0.9, 1.12);
+                            continue;
+                        }
+
+                        // Спиральная гравитационная тяга к соплу
+                        const pullDir = nozzlePos.clone().sub(it.pos).normalize();
+                        const swirl = new THREE.Vector3(-pullDir.z, 0.32, pullDir.x).normalize();
+                        const pullSpeed = THREE.MathUtils.lerp(15.5, 7.5, Math.min(1, dist / 10));
+
+                        const desiredVel = pullDir.multiplyScalar(pullSpeed).add(swirl.multiplyScalar(Math.min(3.4, dist * 0.7)));
+                        it.vel.lerp(desiredVel, Math.min(1, dt * 10));
+                        it.mesh.rotation.x += dt * 9;
+                        it.mesh.rotation.y += dt * 11;
+                    }
+                }
+            }
+
+            // Подача / выброс предмета из бака (Пробел / F / короткий ПКМ / сенсорная кнопка)
+            state.ejectCooldown = Math.max(0, state.ejectCooldown - dt);
+            const holdEject = input.keys['Space'] || input.keys['KeyF'] || input.touchEjecting;
+            if (holdEject && state.ejectCooldown <= 0) {
+                ejectItemFromVacuum();
+            }
+        }
+
+        function ejectItemFromVacuum() {
+            if (state.tank.length === 0) return;
+            state.ejectCooldown = 0.16;
+
+            const itemType = state.tank.shift();
+            updateTankUI();
+
+            const nozzlePos = new THREE.Vector3();
+            player.nozzleTip.getWorldPosition(nozzlePos);
+            player.bodyGroup.scale.set(0.9, 1.1, 0.9);
+
+            // Если курсор указывает на станок или конвейер в радиусе 14 единиц — запускаем точную дугу прямо в приёмник!
+            const targetKey = `${input.hoverGX},${input.hoverGZ}`;
+            const targetBuilding = state.buildings.get(targetKey);
+            const targetCenter = new THREE.Vector3(input.hoverGX * CELL, 0.75, input.hoverGZ * CELL);
+
+            if (
+                targetBuilding &&
+                targetBuilding.type !== 'obstacle' &&
+                targetBuilding.type !== 'autovac' &&
+                nozzlePos.distanceTo(targetCenter) < 14.5
+            ) {
+                const mesh = createItemMesh(itemType);
+                mesh.position.copy(nozzlePos);
+                scene.add(mesh);
+
+                state.arcProjectiles.push({
+                    type: itemType,
+                    mesh,
+                    start: nozzlePos.clone(),
+                    end: targetCenter,
+                    targetKey,
+                    t: 0,
+                    duration: Math.max(0.16, Math.min(0.36, nozzlePos.distanceTo(targetCenter) * 0.032))
+                });
+                return;
+            }
+
+            // Иначе выстреливаем физическим предметом туда, куда направлен пылесос
+            const dir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
+            const item = spawnFreeItem(
+                itemType,
+                nozzlePos,
+                new THREE.Vector3(dir.x * 10.5, 3.6, dir.z * 10.5)
+            );
+            item.suckCooldown = 0.45;
+        }
+
+        function updateArcProjectiles(dt) {
+            for (let i = state.arcProjectiles.length - 1; i >= 0; i--) {
+                const p = state.arcProjectiles[i];
+                p.t += dt / p.duration;
+                const clamped = Math.min(1, p.t);
+
+                p.mesh.position.lerpVectors(p.start, p.end, clamped);
+                p.mesh.position.y += Math.sin(clamped * Math.PI) * 1.4;
+                p.mesh.rotation.x += dt * 10;
+                p.mesh.rotation.y += dt * 8;
+
+                if (p.t >= 1) {
+                    scene.remove(p.mesh);
+                    const b = state.buildings.get(p.targetKey);
+                    if (!b || !feedItemToBuilding(b, p.type, p.start)) {
+                        // Если станок переполнен или принимает другой тип — предмет мягко падает рядом
+                        spawnFreeItem(p.type, p.end.clone().setY(1.1), new THREE.Vector3((Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2));
+                    }
+                    state.arcProjectiles.splice(i, 1);
+                }
+            }
+        }
+
+        // =========================================================================
+        // ФИЗИКА СВОБОДНЫХ ПРЕДМЕТОВ, ЧАСТИЦ И ДВИЖЕНИЯ ИГРОКА
+        // =========================================================================
+
+        function updateFreeItems(dt) {
+            for (let i = state.freeItems.length - 1; i >= 0; i--) {
+                const it = state.freeItems[i];
+                if (it.suckCooldown > 0) it.suckCooldown -= dt;
+
+                if (!it.beingSucked) {
+                    it.vel.y -= 17.5 * dt; // Гравитация
+                    it.vel.x *= (1 - Math.min(1, dt * 1.6));
+                    it.vel.z *= (1 - Math.min(1, dt * 1.6));
+                }
+
+                it.pos.addScaledVector(it.vel, dt);
+
+                // Столкновение с полом и проверка попадания на конвейер / станок сверху
+                if (it.pos.y <= 0.23) {
+                    it.pos.y = 0.23;
+                    if (Math.abs(it.vel.y) > 1.2) {
+                        it.vel.y = -it.vel.y * 0.28;
+                    } else {
+                        it.vel.y = 0;
+                    }
+                    it.vel.x *= 0.84;
+                    it.vel.z *= 0.84;
+                    it.rotVel.multiplyScalar(0.85);
+
+                    // Если предмет упал на клетку с конвейером или складом — подхватываем!
+                    const gx = Math.round(it.pos.x / CELL);
+                    const gz = Math.round(it.pos.z / CELL);
+                    const b = state.buildings.get(`${gx},${gz}`);
+                    if (b && (b.type === 'conveyor' || b.type === 'storage')) {
+                        if (feedItemToBuilding(b, it.type, it.pos)) {
+                            removeFreeItem(i);
+                            continue;
+                        }
+                    }
+                } else if (it.pos.y < 1.35 && !it.beingSucked) {
+                    // Попадание сверху прямо в воронку дробилки / печи / склада
+                    const gx = Math.round(it.pos.x / CELL);
+                    const gz = Math.round(it.pos.z / CELL);
+                    const b = state.buildings.get(`${gx},${gz}`);
+                    if (b && (b.type === 'recycler' || b.type === 'furnace' || b.type === 'storage')) {
+                        if (feedItemToBuilding(b, it.type, it.pos)) {
+                            removeFreeItem(i);
+                            continue;
+                        }
+                    }
+                }
+
+                // Ограничение в пределах мира
+                it.pos.x = THREE.MathUtils.clamp(it.pos.x, -28.5, 28.5);
+                it.pos.z = THREE.MathUtils.clamp(it.pos.z, -28.5, 28.5);
+
+                it.mesh.position.copy(it.pos);
+                if (!it.beingSucked && it.vel.lengthSq() > 0.05) {
+                    it.mesh.rotation.x += it.rotVel.x * dt;
+                    it.mesh.rotation.y += it.rotVel.y * dt;
+                    it.mesh.rotation.z += it.rotVel.z * dt;
+                }
+
+                it.beingSucked = false;
+            }
+        }
+
+        function spawnSmokePuff(pos) {
+            const mesh = new THREE.Mesh(ITEM_PROTOS.smokeBall, MATS.smoke);
+            mesh.position.copy(pos);
+            mesh.scale.setScalar(0.5);
+            scene.add(mesh);
+            state.particles.push({
+                kind: 'smoke',
+                mesh,
+                vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.4 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5),
+                age: 0,
+                life: 1.5
+            });
+        }
+
+        function spawnSparkle(pos, colorHex) {
+            const mat = makeClayMat(colorHex);
+            for (let s = 0; s < 4; s++) {
+                const mesh = new THREE.Mesh(ITEM_PROTOS.smokeBall, mat);
+                mesh.position.copy(pos);
+                mesh.scale.setScalar(0.32);
+                scene.add(mesh);
+                const ang = (s / 4) * Math.PI * 2 + Math.random() * 0.5;
+                state.particles.push({
+                    kind: 'spark',
+                    mesh,
+                    mat,
+                    vel: new THREE.Vector3(Math.cos(ang) * 1.8, 2.4, Math.sin(ang) * 1.8),
+                    age: 0,
+                    life: 0.55
+                });
+            }
+        }
+
+        function updateParticles(dt) {
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const p = state.particles[i];
+                p.age += dt;
+                if (p.age >= p.life) {
+                    scene.remove(p.mesh);
+                    if (p.mat && p.age >= p.life) {
+                        // Общий материал удаляется сборщиком после исчезновения частиц
+                    }
+                    state.particles.splice(i, 1);
+                    continue;
+                }
+                const t = p.age / p.life;
+                if (p.kind === 'smoke') {
+                    p.mesh.position.addScaledVector(p.vel, dt);
+                    const sc = Math.sin(t * Math.PI) * 1.25 + 0.25 * (1 - t);
+                    p.mesh.scale.setScalar(Math.max(0.05, sc));
+                    p.mesh.rotation.y += dt * 1.5;
+                } else {
+                    p.vel.y -= 7.5 * dt;
+                    p.mesh.position.addScaledVector(p.vel, dt);
+                    p.mesh.scale.setScalar(Math.max(0.02, 0.35 * (1 - t)));
+                }
+            }
+        }
+
+        function updatePlayerAndCamera(dt) {
+            // Вращение камеры клавишами Q / E
+            if (input.keys['KeyQ']) cameraCtrl.yaw -= dt * 1.85;
+            if (input.keys['KeyE']) cameraCtrl.yaw += dt * 1.85;
+
+            // Вектор движения относительно угла камеры
+            let moveRight = 0;
+            let moveForward = 0;
+            if (input.keys['KeyW'] || input.keys['ArrowUp']) moveForward += 1;
+            if (input.keys['KeyS'] || input.keys['ArrowDown']) moveForward -= 1;
+            if (input.keys['KeyD'] || input.keys['ArrowRight']) moveRight += 1;
+            if (input.keys['KeyA'] || input.keys['ArrowLeft']) moveRight -= 1;
+
+            moveRight += input.joyX;
+            moveForward -= input.joyY;
+
+            const forwardVec = new THREE.Vector3(-Math.sin(cameraCtrl.yaw), 0, -Math.cos(cameraCtrl.yaw));
+            const rightVec = new THREE.Vector3(Math.cos(cameraCtrl.yaw), 0, -Math.sin(cameraCtrl.yaw));
+
+            const wishDir = new THREE.Vector3()
+                .addScaledVector(forwardVec, moveForward)
+                .addScaledVector(rightVec, moveRight);
+
+            if (wishDir.lengthSq() > 1) wishDir.normalize();
+
+            const speed = 7.4;
+            player.vel.x = THREE.MathUtils.lerp(player.vel.x, wishDir.x * speed, Math.min(1, dt * 14));
+            player.vel.z = THREE.MathUtils.lerp(player.vel.z, wishDir.z * speed, Math.min(1, dt * 14));
+
+            // Если стоим на конвейере — он слегка подталкивает игрока по ходу ленты
+            const underGX = Math.round(player.pos.x / CELL);
+            const underGZ = Math.round(player.pos.z / CELL);
+            const underB = state.buildings.get(`${underGX},${underGZ}`);
+            if (underB && underB.type === 'conveyor') {
+                player.pos.x += DIR_X[underB.dir] * 1.5 * dt;
+                player.pos.z += DIR_Z[underB.dir] * 1.5 * dt;
+            }
+
+            player.pos.x += player.vel.x * dt;
+            player.pos.z += player.vel.z * dt;
+
+            // Мягкое выталкивание из высоких станков и больших куч мусора
+            for (let m = 0; m < state.junkMounds.length; m++) {
+                const md = state.junkMounds[m];
+                if (md.squash > 0.001) {
+                    md.squash = Math.max(0, md.squash - dt * 1.5);
+                    const s = Math.sin(md.squash * 10) * md.squash * 0.4;
+                    md.group.scale.set(1 + s, 1 - s, 1 + s);
+                } else {
+                    md.group.scale.set(1, 1, 1);
+                }
+
+                const dx = player.pos.x - md.x;
+                const dz = player.pos.z - md.z;
+                const minD = md.r + 0.35;
+                const d = Math.hypot(dx, dz);
+                if (d < minD && d > 0.001) {
+                    player.pos.x = md.x + (dx / d) * minD;
+                    player.pos.z = md.z + (dz / d) * minD;
+                }
+            }
+
+            const nearGX = Math.round(player.pos.x / CELL);
+            const nearGZ = Math.round(player.pos.z / CELL);
+            for (let ox = -1; ox <= 1; ox++) {
+                for (let oz = -1; oz <= 1; oz++) {
+                    const b = state.buildings.get(`${nearGX + ox},${nearGZ + oz}`);
+                    if (!b || b.type === 'conveyor' || b.type === 'obstacle') continue;
+                    const bx = b.gx * CELL;
+                    const bz = b.gz * CELL;
+                    const dx = player.pos.x - bx;
+                    const dz = player.pos.z - bz;
+                    const minR = 1.28;
+                    const d = Math.hypot(dx, dz);
+                    if (d < minR && d > 0.001) {
+                        player.pos.x = bx + (dx / d) * minR;
+                        player.pos.z = bz + (dz / d) * minR;
+                    }
+                }
+            }
+
+            player.pos.x = THREE.MathUtils.clamp(player.pos.x, -WORLD_LIMIT, WORLD_LIMIT);
+            player.pos.z = THREE.MathUtils.clamp(player.pos.z, -WORLD_LIMIT, WORLD_LIMIT);
+            player.group.position.copy(player.pos);
+
+            // Поворот персонажа лицом к курсору мыши (или по ходу движения на сенсорном экране)
+            let desiredYaw = player.yaw;
+            if (input.joyX !== 0 || input.joyY !== 0) {
+                if (wishDir.lengthSq() > 0.02) {
+                    desiredYaw = Math.atan2(wishDir.x, wishDir.z);
+                }
+            } else {
+                const toAimX = input.aimWorld.x - player.pos.x;
+                const toAimZ = input.aimWorld.z - player.pos.z;
+                if (toAimX * toAimX + toAimZ * toAimZ > 0.04) {
+                    desiredYaw = Math.atan2(toAimX, toAimZ);
+                }
+            }
+
+            let yawDiff = desiredYaw - player.yaw;
+            while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+            while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+            player.yaw += yawDiff * Math.min(1, dt * 14);
+            player.group.rotation.y = player.yaw;
+
+            // Пластилиновая походка (переваливание и шаги ножек)
+            const moveMag = Math.hypot(player.vel.x, player.vel.z);
+            if (moveMag > 0.35) {
+                player.walkPhase += dt * moveMag * 2.1;
+                player.leftFoot.position.z = Math.sin(player.walkPhase) * 0.18;
+                player.rightFoot.position.z = -Math.sin(player.walkPhase) * 0.18;
+                player.leftFoot.position.y = 0.12 + Math.max(0, Math.cos(player.walkPhase)) * 0.08;
+                player.rightFoot.position.y = 0.12 + Math.max(0, -Math.cos(player.walkPhase)) * 0.08;
+                player.bodyGroup.position.y = Math.abs(Math.sin(player.walkPhase)) * 0.07;
+                player.bodyGroup.rotation.z = Math.sin(player.walkPhase) * 0.05;
+            } else {
+                player.leftFoot.position.set(-0.18, 0.12, 0);
+                player.rightFoot.position.set(0.18, 0.12, 0);
+                player.bodyGroup.position.y = THREE.MathUtils.lerp(player.bodyGroup.position.y, 0, dt * 10);
+                player.bodyGroup.rotation.z = THREE.MathUtils.lerp(player.bodyGroup.rotation.z, 0, dt * 10);
+            }
+
+            // Возврат масштаба тела после импульса всасывания/выстрела
+            player.bodyGroup.scale.lerp(new THREE.Vector3(1, 1, 1), Math.min(1, dt * 12));
+
+            // Обновление положения камеры и прицеливания
+            cameraCtrl.target.lerp(new THREE.Vector3(player.pos.x, 0.7, player.pos.z), Math.min(1, dt * 9));
+            const horizDist = Math.cos(cameraCtrl.pitch) * cameraCtrl.dist;
+            const camY = Math.sin(cameraCtrl.pitch) * cameraCtrl.dist;
+
+            camera.position.set(
+                cameraCtrl.target.x + Math.sin(cameraCtrl.yaw) * horizDist,
+                cameraCtrl.target.y + camY,
+                cameraCtrl.target.z + Math.cos(cameraCtrl.yaw) * horizDist
+            );
+            camera.lookAt(cameraCtrl.target);
+
+            // Луч от курсора на плоскость земли
+            updateCursorWorldAim();
+        }
+
+        function updateCursorWorldAim() {
+            raycaster.setFromCamera(input.mouseNDC, camera);
+            const hit = new THREE.Vector3();
+            if (raycaster.ray.intersectPlane(groundPlane, hit)) {
+                input.aimWorld.copy(hit);
+                input.hoverGX = Math.round(hit.x / CELL);
+                input.hoverGZ = Math.round(hit.z / CELL);
+                input.inGrid = Math.abs(input.hoverGX) <= GRID_HALF && Math.abs(input.hoverGZ) <= GRID_HALF;
+            }
+
+            if (ghostGroup) {
+                ghostGroup.visible = input.inGrid && state.tool !== 'vac';
+                if (ghostGroup.visible) {
+                    ghostGroup.position.set(input.hoverGX * CELL, 0.02, input.hoverGZ * CELL);
+                    ghostGroup.rotation.y = state.tool === 'storage' || state.tool === 'demolish' ? 0 : DIR_ROT[state.buildDir];
+
+                    let valid = false;
+                    if (state.tool === 'demolish') {
+                        const b = state.buildings.get(`${input.hoverGX},${input.hoverGZ}`);
+                        valid = !!(b && b.type !== 'obstacle');
+                    } else {
+                        valid = canPlaceAt(input.hoverGX, input.hoverGZ, state.tool);
+                    }
+
+                    const tintHex = state.tool === 'demolish'
+                        ? (valid ? 0xd9534f : 0x8c8279)
+                        : (valid ? 0x67b878 : 0xd65b4f);
+
+                    for (let i = 0; i < ghostMats.length; i++) {
+                        ghostMats[i].emissive.setHex(tintHex);
+                        ghostMats[i].emissiveIntensity = 0.35;
+                    }
+
+                    // Протяжка линии конвейеров зажатой ЛКМ
+                    if (input.lmbDown && (state.tool === 'conveyor' || state.tool === 'demolish')) {
+                        const key = `${input.hoverGX},${input.hoverGZ}`;
+                        if (key !== state.lastPaintedKey) {
+                            tryBuildOrDemolish(input.hoverGX, input.hoverGZ);
+                            state.lastPaintedKey = key;
+                        }
+                    }
+                }
+            }
+        }
+
+        // =========================================================================
+        // МИНИМАЛИСТИЧНЫЙ UI И ОБРАБОТЧИКИ СОБЫТИЙ
+        // =========================================================================
+
+        function addResources(delta) {
+            state.resources = Math.max(0, state.resources + delta);
+            const countEl = document.getElementById('res-count');
+            const pillEl = document.getElementById('res-pill');
+            countEl.textContent = state.resources;
+
+            if (delta > 0) {
+                pillEl.classList.remove('pop-anim');
+                void pillEl.offsetWidth;
+                pillEl.classList.add('pop-anim');
+            }
+            refreshToolAffordability();
+        }
+
+        function updateTankUI() {
+            const len = state.tank.length;
+            document.getElementById('tank-count').textContent = `${len}/${TANK_CAPACITY}`;
+            document.getElementById('tank-bar').style.width = `${(len / TANK_CAPACITY) * 100}%`;
+
+            // Шарики внутри прозрачного рюкзака персонажа
+            const activeBalls = Math.ceil((len / TANK_CAPACITY) * player.tankBalls.length);
+            for (let i = 0; i < player.tankBalls.length; i++) {
+                player.tankBalls[i].visible = i < activeBalls;
+            }
+
+            const ejectBtn = document.getElementById('eject-pill-btn');
+            if (state.tool === 'vac' && len > 0) {
+                ejectBtn.classList.remove('hidden');
+                ejectBtn.classList.add('flex');
+            } else {
+                ejectBtn.classList.add('hidden');
+                ejectBtn.classList.remove('flex');
+            }
+        }
+
+        function refreshToolAffordability() {
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const costAttr = btn.getAttribute('data-cost');
+                if (!costAttr) return;
+                const cost = parseInt(costAttr, 10);
+                if (state.resources < cost) {
+                    btn.classList.add('disabled-cost');
+                } else {
+                    btn.classList.remove('disabled-cost');
+                }
+            });
+        }
+
+        function selectTool(toolName) {
+            state.tool = toolName;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                const t = btn.getAttribute('data-tool');
+                btn.classList.remove('active', 'active-danger');
+                if (t === toolName) {
+                    btn.classList.add(toolName === 'demolish' ? 'active-danger' : 'active');
+                }
+            });
+
+            const rotBtn = document.getElementById('rotate-btn');
+            if (COSTS[toolName] && toolName !== 'storage') {
+                rotBtn.classList.remove('hidden');
+                rotBtn.classList.add('flex');
+            } else {
+                rotBtn.classList.add('hidden');
+                rotBtn.classList.remove('flex');
+            }
+
+            updateTankUI();
+            updateGhostPreviewModel();
+        }
+
+        function rotateBuildDir() {
+            state.buildDir = (state.buildDir + 1) % 4;
+            if (ghostGroup) {
+                ghostGroup.rotation.y = DIR_ROT[state.buildDir];
+            }
+        }
+
+        function setupEvents() {
+            const canvas = document.getElementById('game-canvas');
+
+            window.addEventListener('contextmenu', e => e.preventDefault());
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Клавиатура
+            window.addEventListener('keydown', e => {
+                input.keys[e.code] = true;
+
+                if (e.code === 'Digit1') selectTool('vac');
+                else if (e.code === 'Digit2') selectTool('conveyor');
+                else if (e.code === 'Digit3') selectTool('recycler');
+                else if (e.code === 'Digit4') selectTool('furnace');
+                else if (e.code === 'Digit5') selectTool('storage');
+                else if (e.code === 'Digit6') selectTool('autovac');
+                else if (e.code === 'KeyX' || e.code === 'Digit7') selectTool('demolish');
+                else if (e.code === 'Escape') selectTool('vac');
+                else if (e.code === 'KeyR') rotateBuildDir();
+            });
+
+            window.addEventListener('keyup', e => {
+                input.keys[e.code] = false;
+            });
+
+            // Мышь на 3D-холсте
+            canvas.addEventListener('pointerdown', e => {
+                if (e.pointerType === 'touch') {
+                    enableTouchHUD();
+                    updateMouseNDC(e.clientX, e.clientY);
+                    updateCursorWorldAim();
+                    if (state.tool === 'vac') {
+                        input.touchVacuuming = true;
+                    } else if (input.inGrid) {
+                        tryBuildOrDemolish(input.hoverGX, input.hoverGZ);
+                    }
+                    return;
+                }
+
+                updateMouseNDC(e.clientX, e.clientY);
+                updateCursorWorldAim();
+
+                if (e.button === 0) {
+                    input.lmbDown = true;
+                    state.lastPaintedKey = null;
+                    if (state.tool !== 'vac' && input.inGrid) {
+                        tryBuildOrDemolish(input.hoverGX, input.hoverGZ);
+                        state.lastPaintedKey = `${input.hoverGX},${input.hoverGZ}`;
+                    }
+                } else if (e.button === 2) {
+                    input.rmbDown = true;
+                    input.rmbDragged = false;
+                    input.rmbStartX = e.clientX;
+                    input.rmbStartY = e.clientY;
+                    input.lastDragX = e.clientX;
+                    input.lastDragY = e.clientY;
+                } else if (e.button === 1) {
+                    input.mmbDown = true;
+                    input.lastDragX = e.clientX;
+                    input.lastDragY = e.clientY;
+                }
+            });
+
+            window.addEventListener('pointermove', e => {
+                if (e.pointerType === 'touch') {
+                    if (input.touchVacuuming) {
+                        updateMouseNDC(e.clientX, e.clientY);
+                    }
+                    return;
+                }
+
+                updateMouseNDC(e.clientX, e.clientY);
+
+                if (input.rmbDown) {
+                    const dist = Math.hypot(e.clientX - input.rmbStartX, e.clientY - input.rmbStartY);
+                    if (dist > 6) input.rmbDragged = true;
+                    if (input.rmbDragged) {
+                        const dx = e.clientX - input.lastDragX;
+                        const dy = e.clientY - input.lastDragY;
+                        cameraCtrl.yaw -= dx * 0.0065;
+                        cameraCtrl.pitch = THREE.MathUtils.clamp(cameraCtrl.pitch + dy * 0.005, 0.42, 1.18);
+                    }
+                    input.lastDragX = e.clientX;
+                    input.lastDragY = e.clientY;
+                } else if (input.mmbDown) {
+                    const dx = e.clientX - input.lastDragX;
+                    const dy = e.clientY - input.lastDragY;
+                    cameraCtrl.yaw -= dx * 0.0065;
+                    cameraCtrl.pitch = THREE.MathUtils.clamp(cameraCtrl.pitch + dy * 0.005, 0.42, 1.18);
+                    input.lastDragX = e.clientX;
+                    input.lastDragY = e.clientY;
+                }
+            });
+
+            window.addEventListener('pointerup', e => {
+                if (e.pointerType === 'touch') {
+                    input.touchVacuuming = false;
+                    return;
+                }
+
+                if (e.button === 0) {
+                    input.lmbDown = false;
+                    state.lastPaintedKey = null;
+                } else if (e.button === 2) {
+                    // Короткий клик ПКМ без вращения камеры: подать предмет из пылесоса (или отменить стройку)
+                    if (input.rmbDown && !input.rmbDragged) {
+                        if (state.tool === 'vac') {
+                            ejectItemFromVacuum();
+                        } else {
+                            selectTool('vac');
+                        }
+                    }
+                    input.rmbDown = false;
+                } else if (e.button === 1) {
+                    input.mmbDown = false;
+                }
+            });
+
+            // Колесо мыши — приближение/отдаление
+            canvas.addEventListener('wheel', e => {
+                e.preventDefault();
+                cameraCtrl.dist = THREE.MathUtils.clamp(cameraCtrl.dist + e.deltaY * 0.014, 10.5, 32.0);
+            }, { passive: false });
+
+            // Кнопки панели инструментов
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.addEventListener('click', e => {
+                    e.stopPropagation();
+                    selectTool(btn.getAttribute('data-tool'));
+                });
+            });
+
+            document.getElementById('rotate-btn').addEventListener('click', e => {
+                e.stopPropagation();
+                rotateBuildDir();
+            });
+
+            document.getElementById('eject-pill-btn').addEventListener('click', e => {
+                e.stopPropagation();
+                ejectItemFromVacuum();
+            });
+
+            // Сворачивание микро-подсказки
+            const helpBanner = document.getElementById('help-banner');
+            document.getElementById('help-toggle').addEventListener('click', e => {
+                e.stopPropagation();
+                helpBanner.style.opacity = helpBanner.style.opacity === '0' ? '1' : '0';
+                if (helpBanner.classList.contains('hidden')) {
+                    helpBanner.classList.remove('hidden');
+                    helpBanner.classList.add('flex');
+                    helpBanner.style.opacity = '1';
+                }
+            });
+
+            // Автоматически приглушаем подсказку через 10 секунд для чистоты экрана
+            setTimeout(() => {
+                helpBanner.style.opacity = '0';
+            }, 10000);
+
+            setupTouchJoystick();
+        }
+
+        function updateMouseNDC(clientX, clientY) {
+            input.mouseNDC.x = (clientX / window.innerWidth) * 2 - 1;
+            input.mouseNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+        }
+
+        function enableTouchHUD() {
+            const tc = document.getElementById('touch-controls');
+            if (tc.classList.contains('hidden')) {
+                tc.classList.remove('hidden');
+                tc.classList.add('flex');
+            }
+        }
+
+        function setupTouchJoystick() {
+            const zone = document.getElementById('joystick-zone');
+            const knob = document.getElementById('joystick-knob');
+            const touchEject = document.getElementById('touch-eject-btn');
+            let joyPointerId = null;
+
+            zone.addEventListener('pointerdown', e => {
+                e.stopPropagation();
+                enableTouchHUD();
+                joyPointerId = e.pointerId;
+                zone.setPointerCapture(e.pointerId);
+                handleJoyMove(e);
+            });
+
+            zone.addEventListener('pointermove', e => {
+                if (e.pointerId !== joyPointerId) return;
+                e.stopPropagation();
+                handleJoyMove(e);
+            });
+
+            const resetJoy = e => {
+                if (e.pointerId !== joyPointerId) return;
+                joyPointerId = null;
+                input.joyX = 0;
+                input.joyY = 0;
+                knob.style.transform = 'translate(0px, 0px)';
+            };
+            zone.addEventListener('pointerup', resetJoy);
+            zone.addEventListener('pointercancel', resetJoy);
+
+            function handleJoyMove(e) {
+                const rect = zone.getBoundingClientRect();
+                const cx = rect.left + rect.width * 0.5;
+                const cy = rect.top + rect.height * 0.5;
+                const maxR = rect.width * 0.36;
+                let dx = e.clientX - cx;
+                let dy = e.clientY - cy;
+                const dist = Math.hypot(dx, dy);
+                if (dist > maxR) {
+                    dx = (dx / dist) * maxR;
+                    dy = (dy / dist) * maxR;
+                }
+                input.joyX = dx / maxR;
+                input.joyY = dy / maxR;
+                knob.style.transform = `translate(${dx}px, ${dy}px)`;
+            }
+
+            touchEject.addEventListener('pointerdown', e => {
+                e.stopPropagation();
+                input.touchEjecting = true;
+                ejectItemFromVacuum();
+            });
+            window.addEventListener('pointerup', () => {
+                input.touchEjecting = false;
+            });
+        }
+
+        // =========================================================================
+        // ГЛАВНЫЙ ИГРОВОЙ ЦИКЛ
+        // =========================================================================
+
+        let prevTime = performance.now();
+
+        function animate(now = performance.now()) {
+            requestAnimationFrame(animate);
+
+            const dt = Math.min(0.05, (now - prevTime) * 0.001);
+            prevTime = now;
+            const elapsed = now * 0.001;
+
+            // Периодическое пополнение мусора из больших завалов свалки
+            state.spawnTimer -= dt;
+            if (state.spawnTimer <= 0) {
+                state.spawnTimer = state.freeItems.length < 45 ? 0.55 : 1.45;
+                spawnTrashAroundMounds(false);
+            }
+
+            updatePlayerAndCamera(dt);
+            updateGravityVacuum(dt, elapsed);
+            updateArcProjectiles(dt);
+            updateFactory(dt, elapsed);
+            updateFreeItems(dt);
+            updateParticles(dt);
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            initScene();
+            setupEvents();
+            refreshToolAffordability();
+            prevTime = performance.now();
+            animate();
+        };
+    </script>
+</body>
+</html>

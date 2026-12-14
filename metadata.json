@@ -1,0 +1,6 @@
+{
+  "name": "Пластилиновая Свалка 3D",
+  "description": "3D-симулятор пластилиновой свалки и автоматизированного завода переработки мусора на TypeScript, React и Three.js.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
